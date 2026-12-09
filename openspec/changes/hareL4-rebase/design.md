@@ -1,0 +1,41 @@
+## Context
+
+hareL4 and vertep-lean model the same SCXML semantics with different IRs. hareL4's `Chart D` is generic over a `Datamodel`, keeps foreign extensions, and is compiled to `Fin n` tables in `WFChart`. vertep-lean's `Chart` mirrors the Rust IR, with `Expr := String`. Its `step` consumes a tape of Rust's own datamodel requests (`InitSession`, `AssignExpr`, …). hareL4's Tape datamodel records hareL4's requests, and `harel-oracle` translates Rust's requests into them.
+
+## Goals / Non-Goals
+
+**Goals:**
+- vertep-lean imports the chart IR, WellFormed, step and selection from hareL4, and every vertep-lean theorem still holds, restated where its subject moved.
+- Behaviour is unchanged: the Rust trace corpus replays the same through hareL4 as through vertep-lean today, apart from recorded errata.
+
+**Non-Goals:**
+- Changing the Rust core, the journal format or the semantics charts run under.
+- Moving the agent, custody, journal, lease, wallet or protocol models; they do not depend on the chart core.
+
+## Decisions
+
+### R1. Stage behind a bridge, then delete
+
+Translate Vertep charts to hareL4 charts first, and prove that well-formedness carries over. Consumers can then move one at a time, against a stable target, while the old step still runs beside the new one as a check.
+
+Rejected: rewriting every consumer against hareL4 in one change. About 27k lines would move at once, and nothing would check the move while it happens.
+
+### R2. The Rust differential runs through hareL4's request translation
+
+vertep-lean's step compares Rust's exact request sequence. hareL4 compares translated requests (*Tape speaks hareL4's requests and the oracle translates*, in hareL4's decisions). After the rebase, the Rust oracle uses `harel-oracle`'s translation, and exact request order is checked on the translated requests.
+
+Rejected: adding Rust's request vocabulary to hareL4's Tape. It would make the general library depend on one engine's protocol.
+
+### R3. Fixed variant for vertep
+
+The bridge sets `Variant.appendixD`, or whichever variant the stage 2 differential shows vertep matches, and records it in the chart's identity (`harel:variant`). Journals then replay to the same states, as the constraint *vertep journals must replay* requires.
+
+### R4. Config shrinks rather than moves
+
+`VertepLean.Config` (7.3k lines) proves that vertep's compiled tables agree with its tree. hareL4's `WFChart` tables come with the same proofs (`Harel.Core.Compiled`), so stage 3 keeps only what is vertep-specific in `Config` and deletes the rest.
+
+## Risks / Trade-offs
+
+- **[RDF round trip]** The proofs follow the shape of vertep's IR. Re-stating them over hareL4's IR, which keeps extensions and has `Initial.elem`, `LitOrExpr` and `IdSpec`, is the largest stage. Mitigation: project hareL4's IR into vertep's RDF vocabulary through the bridge first, then move the proofs.
+- **[Toolchain]** LeanRDF must build on hareL4's toolchain. Mitigation: stage 1 does nothing else, so a LeanRDF fix can land on its own.
+- **[Remaining differences]** 49 documents of the recorded IRP suite do not yet agree in hareL4's baseline (32 that vertep rejects, and 17 that needed hareL4's M3). Stage 2 re-runs them before any consumer moves.

@@ -1,0 +1,29 @@
+## 1. Dependency
+
+- [ ] 1.1 Move `lean/vertep-lean` to `leanprover/lean4:v4.36.0` and check LeanRDF and LeanRDF SHACL on it
+- [ ] 1.2 `require hareL4` at a pinned commit; `lake build` and the axiom pins stay green
+
+## 2. Bridge
+
+- [ ] 2.1 `VertepLean.Harel.Bridge`: translate charts to `Harel.Core.WFChart (Harel.Tape …)`, annotated `@tg: implements:: [[openspec:formal-model#hareL4 Bridge]]`
+- [ ] 2.2 Prove that Vertep's `WellFormed` implies hareL4's `WellFormed` of the translation
+- [ ] 2.3 Replay the Rust trace corpus through hareL4 with `harel-oracle`'s request translation; record disagreements in a baseline, and annotate the test `@tg: verifies:: [[openspec:formal-model#hareL4 Bridge#Corpus agrees through hareL4]]`
+- [ ] 2.4 Send each disagreement to hareL4 as a defect or an erratum
+
+## 3. Consumers above the step
+
+- [ ] 3.1 `Theorems`, `Certify`, `Oracle` and `Json` on hareL4's `Interp` and `Spec`
+- [ ] 3.2 `Config`: keep what is vertep-specific, use `Harel.Core.Compiled` for the rest
+- [ ] 3.3 `TypedStep` on `Harel.Core.Invariant`; fill `TypedStepSoundness`
+
+## 4. RDF
+
+- [ ] 4.1 Projection and reconstruction over `Harel.Core.Chart`
+- [ ] 4.2 Round trip and canonical-form theorems; SHACL shapes equivalence
+
+## 5. Deletion and docs
+
+- [ ] 5.1 Delete `VertepLean.IR`, `WellFormed`, `Step`, `Select`, and `Compiled` and `Tape` where superseded; annotate `@tg: implements:: [[openspec:formal-model#IR Model In Lean]]`
+- [ ] 5.2 Restate *Executable Step Semantics*, *Step Determinism Theorem*, *Transition Selection Theorem* and *RDF Round Trip Theorem* over hareL4
+- [ ] 5.3 Record R1–R4 in `tg.md` as Decision sections with typed edges; update the formal-model capability section
+- [ ] 5.4 Run `tg check`, `tg ontology check` and `tg trace formal-model --gaps`, and close every gap
