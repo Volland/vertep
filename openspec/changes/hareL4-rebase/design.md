@@ -34,6 +34,22 @@ The bridge sets `Variant.appendixD`, or whichever variant the stage 2 differenti
 
 `VertepLean.Config` (7.3k lines) proves that vertep's compiled tables agree with its tree. hareL4's `WFChart` tables come with the same proofs (`Harel.Core.Compiled`), so stage 3 keeps only what is vertep-specific in `Config` and deletes the rest.
 
+### R5. hareL4 evaluates a failing `<invoke>` like vertep
+
+hareL4 evaluates every attribute and param of an `<invoke>` before raising one `error.execution`, as the Rust core does (hareL4 decision *Invoke evaluates every attribute before failing*).
+
+### R6. The microstep budget moves into hareL4
+
+hareL4's traced interpreter gains a budgeted mode that returns the partial macrostep, proven to agree with the fuel interpreter below the budget (hareL4 *Budgeted traced macrostep*).
+
+### R7. Session cancellation moves into hareL4
+
+hareL4's core gains a `cancel` operation with a specification rule (hareL4 *Session cancellation in the core*).
+
+### R8. vertep validates with hareL4's rules
+
+The Rust validator adds hareL4's extra well-formedness rules: XML names for ids, non-empty event names, exactly one history default, foreign well-formed extensions. Task 2.2 is then an unconditional theorem. Stored charts that break the new rules get a migration note.
+
 ## Risks / Trade-offs
 
 - **[RDF round trip]** The proofs follow the shape of vertep's IR. Re-stating them over hareL4's IR, which keeps extensions and has `Initial.elem`, `LitOrExpr` and `IdSpec`, is the largest stage. Mitigation: project hareL4's IR into vertep's RDF vocabulary through the bridge first, then move the proofs.
