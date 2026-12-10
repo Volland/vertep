@@ -261,6 +261,59 @@ pub struct Counterexample {
     pub stored: PathBuf,
 }
 
+/// What `vertep-oracle --via-harel` says when the bridge refuses a chart.
+pub const BRIDGE_REFUSED: &str = "translation to hareL4 is not well formed";
+
+/// The chart without the documents vertep's host would load (an unresolved `<data src>`, an
+/// `<invoke src>`) and without `<script>` elements that have no body (vertep fails them with
+/// `error.execution` and no datamodel request), for the comparison through hareL4 (change
+/// `hareL4-rebase`, task 2.3): hareL4 leaves loading to its system layer, so both engines run
+/// the chart without it. `harel-baseline.tsv` lists the IRP variants that need it.
+pub fn without_host_src(mut chart: Chart) -> Chart {
+    use vertep_core::ir::{Block, Data, ExecKind, Invoke};
+    fn data(ds: &mut [Data]) {
+        for d in ds.iter_mut().filter(|d| d.content.is_none()) {
+            d.src = None;
+        }
+    }
+    fn block(b: &mut Block) {
+        b.retain(|e| !matches!(&e.kind, ExecKind::Script(s) if s.body.is_none()));
+        for e in b.iter_mut() {
+            match &mut e.kind {
+                ExecKind::If { branches } => branches.iter_mut().for_each(|br| block(&mut br.body)),
+                ExecKind::Foreach { body, .. } => block(body),
+                _ => {}
+            }
+        }
+    }
+    fn invoke(v: &mut Invoke) {
+        v.src = None;
+        v.srcexpr = None;
+        block(&mut v.finalize);
+    }
+    fn walk(states: &mut [State]) {
+        for s in states {
+            data(&mut s.data);
+            s.invokes.iter_mut().for_each(invoke);
+            s.onentry
+                .iter_mut()
+                .chain(s.onexit.iter_mut())
+                .for_each(block);
+            s.transitions.iter_mut().for_each(|t| block(&mut t.body));
+            if let Some(i) = s.initial_element.as_mut() {
+                block(&mut i.transition.body);
+            }
+            walk(&mut s.children);
+        }
+    }
+    data(&mut chart.data);
+    if chart.script.as_ref().is_some_and(|s| s.body.is_none()) {
+        chart.script = None;
+    }
+    walk(&mut chart.states);
+    chart
+}
+
 /// Settings of a differential run.
 #[derive(Clone, Debug)]
 pub struct DifferentialConfig {
@@ -315,6 +368,21 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
     let skipped = Cell::new(0u64);
     let strategy = arb_case(cfg.chart.clone(), cfg.max_inputs);
     let result = runner.run(&strategy, |case| {
+        let case = if crate::lean::via_harel() {
+            // hareL4 has no session cancellation (task 2.3): the inputs stop before the first.
+            let inputs = case
+                .inputs
+                .iter()
+                .take_while(|i| !matches!(i, GenInput::Cancel))
+                .cloned()
+                .collect();
+            GeneratedCase {
+                chart: without_host_src(case.chart),
+                inputs,
+            }
+        } else {
+            case
+        };
         let run = match rust_records(&case) {
             Ok(r) => r,
             Err(why) => {
@@ -322,8 +390,26 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
                 return Err(TestCaseError::reject(why));
             }
         };
-        compared.set(compared.get() + 1);
-        oracle.check(&case, &run).map_err(TestCaseError::fail)
+        if run.budget_exceeded && crate::lean::via_harel() {
+            // hareL4 has no microstep budget with a partial result: its interpreter runs on
+            // fuel and gives no trace when the fuel runs out (task 2.3).
+            skipped.set(skipped.get() + 1);
+            return Err(TestCaseError::reject(
+                "budget: hareL4 gives no partial macrostep",
+            ));
+        }
+        match oracle.check(&case, &run) {
+            // A chart the bridge refuses (hareL4's `WellFormed` is stricter than vertep's) is
+            // outside the comparison through hareL4; task 2.2 states those rules.
+            Err(e) if crate::lean::via_harel() && e.contains(BRIDGE_REFUSED) => {
+                skipped.set(skipped.get() + 1);
+                Err(TestCaseError::reject("the bridge refuses the chart"))
+            }
+            r => {
+                compared.set(compared.get() + 1);
+                r.map_err(TestCaseError::fail)
+            }
+        }
     });
     let mut out = DifferentialOutcome {
         compared: compared.get(),

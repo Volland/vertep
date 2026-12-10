@@ -125,7 +125,8 @@ theorem sok_iff {q : Option State × State} (hq : q ∈ c.parented) :
     State.initial, State.initialElement, State.children, State.transitions, State.onentry, State.onexit,
     State.data, State.invokes, State.donedata, State.id, tY, hsc, List.isEmpty_iff, List.any_eq_true,
     Bool.not_eq_true', Option.isSome_iff_ne_none] at hD hD2 hini hiet hiet' ⊢
-  all_goals grind
+  -- Lean 4.36 lowered `grind`'s default case-split budget; this proof needs more.
+  all_goals grind (splits := 40)
 
 end
 

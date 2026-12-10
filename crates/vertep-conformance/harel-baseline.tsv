@@ -1,0 +1,16 @@
+# IRP variants whose replay through hareL4 (VT_LEAN_VIA_HAREL=1; change hareL4-rebase, task 2.3)
+# differs from the Rust core, with the reason. differential_irp_suite_on_lean requires the set of
+# divergences to be exactly this list, so a fix removes its line.
+# test	datamodel	category	reason
+226	ecmascript	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+226	cel	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+239	ecmascript	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+239	cel	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+242	ecmascript	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+242	cel	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+276	ecmascript	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+276	cel	host-invoke-src	vertep's host puts the loaded <invoke src> document into the Invoke effect; hareL4 gives the chart's inline content
+496	ecmascript	host-communication	error.communication for an unreachable target is raised by vertep's step; hareL4 leaves it to its system layer
+496	cel	host-communication	error.communication for an unreachable target is raised by vertep's step; hareL4 leaves it to its system layer
+521	ecmascript	host-communication	error.communication for an unreachable target is raised by vertep's step; hareL4 leaves it to its system layer
+521	cel	host-communication	error.communication for an unreachable target is raised by vertep's step; hareL4 leaves it to its system layer

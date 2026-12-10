@@ -238,7 +238,7 @@ vt certify light.scxml
 <urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#theorem> "Vertep.checkWF_iff" .
 <urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#theorem> "Vertep.step_deterministic" .
 ...
-<urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#leanToolchain> "leanprover/lean4:v4.35.0" .
+<urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#leanToolchain> "leanprover/lean4:v4.36.0" .
 <urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#checkerHash> "sha256:cf351f3f...d48d90c" .
 ```
 

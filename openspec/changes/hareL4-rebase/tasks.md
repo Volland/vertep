@@ -1,11 +1,11 @@
 ## 1. Dependency
 
-- [ ] 1.1 Move `lean/vertep-lean` to `leanprover/lean4:v4.36.0` and check LeanRDF and LeanRDF SHACL on it
-- [ ] 1.2 `require hareL4` at a pinned commit; `lake build` and the axiom pins stay green
+- [x] 1.1 Move `lean/vertep-lean` to `leanprover/lean4:v4.36.0` and check LeanRDF and LeanRDF SHACL on it
+- [x] 1.2 `require hareL4` at a pinned commit; `lake build` and the axiom pins stay green
 
 ## 2. Bridge
 
-- [ ] 2.1 `VertepLean.Harel.Bridge`: translate charts to `Harel.Core.WFChart (Harel.Tape …)`, annotated `@tg: implements:: [[openspec:formal-model#hareL4 Bridge]]`
+- [x] 2.1 `VertepLean.Harel.Bridge`: translate charts to `Harel.Core.WFChart (Harel.Tape …)`, annotated `@tg: implements:: [[openspec:formal-model#hareL4 Bridge]]`
 - [ ] 2.2 Prove that Vertep's `WellFormed` implies hareL4's `WellFormed` of the translation
 - [ ] 2.3 Replay the Rust trace corpus through hareL4 with `harel-oracle`'s request translation; record disagreements in a baseline, and annotate the test `@tg: verifies:: [[openspec:formal-model#hareL4 Bridge#Corpus agrees through hareL4]]`
 - [ ] 2.4 Send each disagreement to hareL4 as a defect or an erratum

@@ -39,3 +39,16 @@ The bridge sets `Variant.appendixD`, or whichever variant the stage 2 differenti
 - **[RDF round trip]** The proofs follow the shape of vertep's IR. Re-stating them over hareL4's IR, which keeps extensions and has `Initial.elem`, `LitOrExpr` and `IdSpec`, is the largest stage. Mitigation: project hareL4's IR into vertep's RDF vocabulary through the bridge first, then move the proofs.
 - **[Toolchain]** LeanRDF must build on hareL4's toolchain. Mitigation: stage 1 does nothing else, so a LeanRDF fix can land on its own.
 - **[Remaining differences]** 49 documents of the recorded IRP suite do not yet agree in hareL4's baseline (32 that vertep rejects, and 17 that needed hareL4's M3). Stage 2 re-runs them before any consumer moves.
+
+## Findings (2026-12-10)
+
+Stage 1 is done: vertep-lean builds on Lean 4.36.0 with `require hareL4`, and `scripts/check.sh` passes (no `sorry`, three axioms). Two proofs needed 4.36 changes: `WellFormed`'s decision procedure gets an explicit instance for `∀ a, o = some a → P a`, and one `grind` call in `Rdf/Equiv/StateRules` takes `splits := 40`.
+
+Stage 2 so far: `VertepLean.Harel.Bridge` translates charts, and `vertep-oracle --via-harel` replays a run through hareL4 (`VT_LEAN_VIA_HAREL=1` switches the Rust harness to it).
+
+- **IRP suite:** 374 variants agree through hareL4, and the 12 that do not are listed in `crates/vertep-conformance/harel-baseline.tsv` (host-loaded `<invoke src>`, and `error.communication` raised by vertep's step). `differential_irp_suite_on_lean` requires exactly that list.
+- **Bridge choices the differential forced:** content bodies go to the Tape verbatim, because hareL4 re-renders markup (trimmed, with `>` unescaped). An `<invoke>`'s inline document is markup, a text body as one text node. A `<script>` without a body is left out, and the vertep oracle restores `originverified` on forwarded events.
+- **hareL4 defect fixed:** under late binding, hareL4 issued a second `declare` for a `<data>` item with no value. Fixed in hareL4 `78d2c9f`, which vertep now pins.
+- **Outside the hareL4 comparison, for now:** runs that exhaust the microstep budget (hareL4's interpreter has fuel, not a budget with a partial macrostep), inputs after a session `Cancel` (hareL4 has no session cancellation), and documents vertep's host loads (`<data src>`, `<script src>`, `<invoke src>`; the generated differential strips them). Charts the bridge refuses are skipped: hareL4's `WellFormed` is stricter, requiring for example exactly one default transition on a `<history>`. Task 2.2 must state those extra rules.
+- **Open, for task 2.4:** when an `<invoke>`'s `typeexpr` fails, Rust still evaluates its params before raising `error.execution`, while hareL4 stops at the first failure. This is the first generated counterexample still standing. hareL4 has to either evaluate like vertep or record an erratum.
+

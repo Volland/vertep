@@ -159,6 +159,13 @@ impl LeanLine {
     }
 }
 
+/// Whether the oracle replays through hareL4 (`VT_LEAN_VIA_HAREL=1`; change `hareL4-rebase`,
+/// task 2.3): the chart is bridged to hareL4 and replayed by its interpreter instead of
+/// vertep-lean's own step.
+pub fn via_harel() -> bool {
+    std::env::var_os("VT_LEAN_VIA_HAREL").is_some_and(|v| v == "1")
+}
+
 /// Replay `records` on the oracle for `chart`. Fails when the oracle rejects its input.
 pub fn replay(
     tools: &LeanTools,
@@ -176,7 +183,11 @@ pub fn replay(
         lines.push('\n');
     }
     std::fs::write(&records_path, lines).map_err(|e| e.to_string())?;
-    let mut child = Command::new(&tools.oracle)
+    let mut command = Command::new(&tools.oracle);
+    if via_harel() {
+        command.arg("--via-harel");
+    }
+    let mut child = command
         .arg("--chart")
         .arg(&chart_path)
         .arg("--records")

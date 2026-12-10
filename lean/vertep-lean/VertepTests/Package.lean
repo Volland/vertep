@@ -32,7 +32,7 @@ def pinnedDependencies : IO Bool := do
   let names : List String := pkgs.toList.map (fun p => field p "name")
   let pinned : List Bool := pkgs.toList.map (fun p =>
     isFullRev (field p "rev") && field p "rev" == field p "inputRev")
-  pure (tc == "leanprover/lean4:v4.35.0" && names.contains "leanrdf" && pinned.all id)
+  pure (tc == "leanprover/lean4:v4.36.0" && names.contains "leanrdf" && pinned.all id)
 
 -- @tg: verifies:: [[openspec:formal-model#Lean Package#Pinned dependency]] {level: unit}
 #eval show IO Unit from do

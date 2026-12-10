@@ -17,7 +17,7 @@ IRIs) must be in the graph, and they take part in the version as in Rust:
 <urn:vertep:chart:sha256:H> vt:certifiedBy <urn:vertep:cert:sha256:C> .
 <urn:vertep:cert:sha256:C> a vt:Certificate ;
     vt:theorem "Vertep.checkWF_iff", … ;
-    vt:leanToolchain "leanprover/lean4:v4.35.0" ;
+    vt:leanToolchain "leanprover/lean4:v4.36.0" ;
     vt:leanRdfRevision "b407…" ;
     vt:checkerHash "sha256:…" ;
     prov:generatedAtTime "…"^^xsd:dateTime .     (only with --time)
