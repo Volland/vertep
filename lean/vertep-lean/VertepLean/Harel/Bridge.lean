@@ -167,9 +167,12 @@ def data (d : Vertep.Data) : DataDecl (Harel.Tape.Tape lang) :=
   { id := d.id, expr := d.expr, src := d.src, content := d.content.map .text,
     extensions := d.extensions.map extension }
 
-/-- `<donedata>`. -/
+/-- `<donedata>`. An empty `<content/>` (neither `expr` nor a body) makes no datamodel request in
+vertep, and the done event's data stays undefined; hareL4 reads it as the empty string, so the
+bridge leaves it out (change `hareL4-rebase`, task 2.4). -/
 def doneData (d : Vertep.DoneData) : Harel.Core.DoneData (Harel.Tape.Tape lang) :=
-  { content := d.content.map content, params := d.params.map param }
+  { content := (d.content.filter fun c => c.expr.isSome || c.body.isSome).map content,
+    params := d.params.map param }
 
 /-- `<invoke>`. -/
 def invoke (v : Vertep.Invoke) : Harel.Core.Invoke (Harel.Tape.Tape lang) :=

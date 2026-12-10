@@ -369,16 +369,9 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
     let strategy = arb_case(cfg.chart.clone(), cfg.max_inputs);
     let result = runner.run(&strategy, |case| {
         let case = if crate::lean::via_harel() {
-            // hareL4 has no session cancellation (task 2.3): the inputs stop before the first.
-            let inputs = case
-                .inputs
-                .iter()
-                .take_while(|i| !matches!(i, GenInput::Cancel))
-                .cloned()
-                .collect();
             GeneratedCase {
                 chart: without_host_src(case.chart),
-                inputs,
+                inputs: case.inputs,
             }
         } else {
             case
@@ -390,14 +383,6 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
                 return Err(TestCaseError::reject(why));
             }
         };
-        if run.budget_exceeded && crate::lean::via_harel() {
-            // hareL4 has no microstep budget with a partial result: its interpreter runs on
-            // fuel and gives no trace when the fuel runs out (task 2.3).
-            skipped.set(skipped.get() + 1);
-            return Err(TestCaseError::reject(
-                "budget: hareL4 gives no partial macrostep",
-            ));
-        }
         match oracle.check(&case, &run) {
             // A chart the bridge refuses (hareL4's `WellFormed` is stricter than vertep's) is
             // outside the comparison through hareL4; task 2.2 states those rules.
