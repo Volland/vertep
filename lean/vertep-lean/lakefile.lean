@@ -21,7 +21,7 @@ require «leanrdf-shacl» from git "https://github.com/Volland/rdf-lean" @ "b407
 
 /-- hareL4, the general statechart library vertep-lean is being rebased onto (change
 `hareL4-rebase`), pinned to an exact commit on GitHub. -/
-require hareL4 from git "https://github.com/Volland/hareL4" @ "780f86a8c20458dbe7cd69c91cc803d8deb91cbb"
+require hareL4 from git "https://github.com/Volland/hareL4" @ "4c1cfb2a5413ec418eba505baeebb8bcadfdbd5a"
 
 /-- The model and its theorems. Warnings are errors, so a `sorry` (reported as a warning by
 Lean) fails the build. -/

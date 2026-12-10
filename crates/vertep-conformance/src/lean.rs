@@ -32,6 +32,19 @@ use crate::verdict::{FailReason, Verdict, judge};
 /// How long one oracle replay may take before it counts as not terminating.
 pub const ORACLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long a replay through hareL4 may take (`VT_LEAN_VIA_HAREL=1`). hareL4 is a reference
+/// model, and a large generated chart takes it more than [`ORACLE_TIMEOUT`] without diverging.
+pub const ORACLE_TIMEOUT_VIA_HAREL: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// The replay limit in force.
+fn oracle_timeout() -> std::time::Duration {
+    if via_harel() {
+        ORACLE_TIMEOUT_VIA_HAREL
+    } else {
+        ORACLE_TIMEOUT
+    }
+}
+
 /// The Lean executables.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LeanTools {
@@ -198,7 +211,8 @@ pub fn replay(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("{}: {e}", tools.oracle.display()))?;
-    let deadline = std::time::Instant::now() + ORACLE_TIMEOUT;
+    let timeout = oracle_timeout();
+    let deadline = std::time::Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -207,7 +221,7 @@ pub fn replay(
                 let _ = child.wait();
                 return Err(format!(
                     "vertep-oracle did not finish within {} s (a macrostep that never ends?)",
-                    ORACLE_TIMEOUT.as_secs()
+                    timeout.as_secs()
                 ));
             }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),

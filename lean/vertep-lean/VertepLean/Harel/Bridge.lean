@@ -80,6 +80,11 @@ def contentWith (body : String → Harel.Core.Content (Harel.Tape.Tape lang)) (c
   | some e => .expr e
   | none => body (c.body.getD "")
 
+/-- Whether a `<content/>` has neither `expr` nor a body. vertep makes no datamodel request for
+it (a `<send>` has no data, a done event's data stays undefined); hareL4 reads it as the empty
+string, so the bridge leaves it out (change `hareL4-rebase`, task 2.4). -/
+def emptyContent (c : Vertep.Content) : Bool := c.expr.isNone && c.body.isNone
+
 /-- `<content>` whose body the datamodel reads: the body is text. -/
 def content (c : Vertep.Content) : Harel.Core.Content (Harel.Tape.Tape lang) :=
   contentWith .text c
@@ -123,7 +128,7 @@ def send (s : Vertep.Send) (xs : List Vertep.Extension) : Harel.Core.Send (Harel
   { event := litOrExpr s.event s.eventexpr, target := litOrExpr s.target s.targetexpr,
     type := litOrExpr s.type s.typeexpr, id := idSpec s.id s.idlocation,
     delay := litOrExpr s.delay s.delayexpr, namelist := s.namelist,
-    params := s.params.map param, content := s.content.map content,
+    params := s.params.map param, content := s.content.filter (!emptyContent ·) |>.map content,
     extensions := xs.map extension }
 
 mutual
@@ -167,18 +172,15 @@ def data (d : Vertep.Data) : DataDecl (Harel.Tape.Tape lang) :=
   { id := d.id, expr := d.expr, src := d.src, content := d.content.map .text,
     extensions := d.extensions.map extension }
 
-/-- `<donedata>`. An empty `<content/>` (neither `expr` nor a body) makes no datamodel request in
-vertep, and the done event's data stays undefined; hareL4 reads it as the empty string, so the
-bridge leaves it out (change `hareL4-rebase`, task 2.4). -/
+/-- `<donedata>`. -/
 def doneData (d : Vertep.DoneData) : Harel.Core.DoneData (Harel.Tape.Tape lang) :=
-  { content := (d.content.filter fun c => c.expr.isSome || c.body.isSome).map content,
-    params := d.params.map param }
+  { content := d.content.filter (!emptyContent ·) |>.map content, params := d.params.map param }
 
 /-- `<invoke>`. -/
 def invoke (v : Vertep.Invoke) : Harel.Core.Invoke (Harel.Tape.Tape lang) :=
   { type := litOrExpr v.type v.typeexpr, src := litOrExpr v.src v.srcexpr,
     id := idSpec v.id v.idlocation, namelist := v.namelist, params := v.params.map param,
-    content := v.content.map (contentWith inlineDocument), autoforward := v.autoforward,
+    content := v.content.filter (!emptyContent ·) |>.map (contentWith inlineDocument), autoforward := v.autoforward,
     finalize := block v.finalize, extensions := v.extensions.map extension }
 
 /-- The element of a state as a hareL4 kind. -/
