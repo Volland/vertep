@@ -36,7 +36,7 @@ use vertep_agent::{
 };
 use vertep_conformance::LeanTools;
 use vertep_conformance::differential::{GENERATED_MICROSTEP_BUDGET, chart_config, event_names};
-use vertep_conformance::lean::{bridge_refusal_skipped, compare_run, replay, via_harel};
+use vertep_conformance::lean::{bridge_refusal_skipped, compare_run, replay};
 use vertep_core::datamodel::{DatamodelRegistry, Event, EventType, Value};
 use vertep_core::ir::{
     Chart, Extension, ExtensionValue, Span, State, StateElement, Transition, VT_NS,
@@ -510,11 +510,7 @@ fn check_decide(tools: &LeanTools, cases: u32) -> Counts {
         prop::collection::vec(arb_move(), 1..20),
     );
     let result = runner.run(&strategy, |(chart, pick, types, moves)| {
-        let chart = if via_harel() {
-            vertep_conformance::differential::without_host_src(chart)
-        } else {
-            chart
-        };
+        let chart = vertep_conformance::differential::without_host_src(chart);
         let Some(chart) = with_decide(chart, &pick) else {
             return Err(TestCaseError::reject("no ordinary state"));
         };

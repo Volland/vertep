@@ -35,7 +35,8 @@ VertepTests`. `VertepTests.Axioms` pins the axioms of every main theorem. -/
   globs := #[.andSubmodules `VertepTests]
 
 /-- The differential oracle (formal-model, *Differential Oracle*):
-`lake exe vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare]`. -/
+`lake exe vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare]`,
+replaying through hareL4. -/
 lean_exe «vertep-oracle» where
   root := `VertepOracleMain
 

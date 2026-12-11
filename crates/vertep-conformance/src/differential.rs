@@ -261,7 +261,7 @@ pub struct Counterexample {
     pub stored: PathBuf,
 }
 
-/// What `vertep-oracle --via-harel` says when the bridge refuses a chart.
+/// What `vertep-oracle` says when the bridge refuses a chart.
 pub const BRIDGE_REFUSED: &str = "translation to hareL4 is not well formed";
 
 /// The chart without the documents vertep's host would load (an unresolved `<data src>`, an
@@ -412,13 +412,9 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
     let skipped = Cell::new(0u64);
     let strategy = arb_case(cfg.chart.clone(), cfg.max_inputs);
     let result = runner.run(&strategy, |case| {
-        let case = if crate::lean::via_harel() {
-            GeneratedCase {
-                chart: without_host_src(case.chart),
-                inputs: case.inputs,
-            }
-        } else {
-            case
+        let case = GeneratedCase {
+            chart: without_host_src(case.chart),
+            inputs: case.inputs,
         };
         let run = match rust_records(&case) {
             Ok(r) => r,
@@ -435,9 +431,9 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
                 Err(TestCaseError::reject("the bridge refuses the chart"))
             }
             // hareL4 is a reference model: a large nested-parallel chart can take it longer than
-            // `ORACLE_TIMEOUT_VIA_HAREL` while Rust ends at once. That is a speed limit, not a
+            // `ORACLE_TIMEOUT` while Rust ends at once. That is a speed limit, not a
             // disagreement (change `hareL4-rebase`, finding F1), so the case is skipped.
-            Err(e) if crate::lean::via_harel() && e.contains("did not finish within") => {
+            Err(e) if e.contains("did not finish within") => {
                 skipped.set(skipped.get() + 1);
                 Err(TestCaseError::reject("hareL4 is too slow on the chart"))
             }

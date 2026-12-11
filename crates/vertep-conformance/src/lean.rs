@@ -29,21 +29,10 @@ use crate::host::{DirLoader, Stop};
 use crate::manifest::TestCase;
 use crate::verdict::{FailReason, Verdict, judge};
 
-/// How long one oracle replay may take before it counts as not terminating.
-pub const ORACLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// How long a replay through hareL4 may take (`VT_LEAN_VIA_HAREL=1`). hareL4 is a reference
-/// model, and a large generated chart takes it more than [`ORACLE_TIMEOUT`] without diverging.
-pub const ORACLE_TIMEOUT_VIA_HAREL: std::time::Duration = std::time::Duration::from_secs(90);
-
-/// The replay limit in force.
-fn oracle_timeout() -> std::time::Duration {
-    if via_harel() {
-        ORACLE_TIMEOUT_VIA_HAREL
-    } else {
-        ORACLE_TIMEOUT
-    }
-}
+/// How long one oracle replay may take before it counts as not terminating. The oracle replays
+/// through hareL4, a reference model, and a large generated chart takes it long without
+/// diverging.
+pub const ORACLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// The Lean executables.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,16 +165,8 @@ impl LeanLine {
 /// reported: `VT_BRIDGE_STRICT=1` reports it, to find the rules the validator still lacks
 /// (change `hareL4-rebase`, task 2.2).
 pub fn bridge_refusal_skipped(error: &str) -> bool {
-    via_harel()
-        && error.contains(crate::differential::BRIDGE_REFUSED)
+    error.contains(crate::differential::BRIDGE_REFUSED)
         && std::env::var_os("VT_BRIDGE_STRICT").is_none_or(|v| v != "1")
-}
-
-/// Whether the oracle replays through hareL4 (`VT_LEAN_VIA_HAREL=1`; change `hareL4-rebase`,
-/// task 2.3): the chart is bridged to hareL4 and replayed by its interpreter instead of
-/// vertep-lean's own step.
-pub fn via_harel() -> bool {
-    std::env::var_os("VT_LEAN_VIA_HAREL").is_some_and(|v| v == "1")
 }
 
 /// Replay `records` on the oracle for `chart`. Fails when the oracle rejects its input.
@@ -205,11 +186,7 @@ pub fn replay(
         lines.push('\n');
     }
     std::fs::write(&records_path, lines).map_err(|e| e.to_string())?;
-    let mut command = Command::new(&tools.oracle);
-    if via_harel() {
-        command.arg("--via-harel");
-    }
-    let mut child = command
+    let mut child = Command::new(&tools.oracle)
         .arg("--chart")
         .arg(&chart_path)
         .arg("--records")
@@ -220,7 +197,7 @@ pub fn replay(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("{}: {e}", tools.oracle.display()))?;
-    let timeout = oracle_timeout();
+    let timeout = ORACLE_TIMEOUT;
     let deadline = std::time::Instant::now() + timeout;
     loop {
         match child.try_wait() {
