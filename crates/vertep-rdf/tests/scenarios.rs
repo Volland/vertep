@@ -559,19 +559,20 @@ fn shapes_and_ir_validation_agree() {
             let report = validate(&project(&c).graph);
             // The shapes lack hareL4's extra rules (change `hareL4-rebase`, R8) until the RDF
             // stage, so the IR may reject a chart they accept, but only on those rules.
-            let only_hareL4_rules = ir.as_ref().err().is_some_and(|vs| {
+            let only_harel_rules = ir.as_ref().err().is_some_and(|vs| {
                 vs.iter().all(|v| {
                     matches!(
                         v.kind,
                         vertep_core::validate::ViolationKind::InvalidName { .. }
                             | vertep_core::validate::ViolationKind::EmptyEventName
                             | vertep_core::validate::ViolationKind::HistoryDefaultMissing
+                            | vertep_core::validate::ViolationKind::IllegalHistoryTarget { .. }
                             | vertep_core::validate::ViolationKind::IllegalExtension { .. }
                     )
                 })
             });
             assert_eq!(
-                ir.is_ok() || only_hareL4_rules,
+                ir.is_ok() || only_harel_rules,
                 report.conforms(),
                 "IR: {ir:?}\nshapes: {report}\nchart: {c:#?}"
             );

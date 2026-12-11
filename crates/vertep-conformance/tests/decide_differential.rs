@@ -35,10 +35,8 @@ use vertep_agent::{
     AgentChart, AgentEffect, AgentInput, AgentMachine, Annotations, CoreTape, Record, StartOptions,
 };
 use vertep_conformance::LeanTools;
-use vertep_conformance::differential::{
-    BRIDGE_REFUSED, GENERATED_MICROSTEP_BUDGET, chart_config, event_names,
-};
-use vertep_conformance::lean::{compare_run, replay, via_harel};
+use vertep_conformance::differential::{GENERATED_MICROSTEP_BUDGET, chart_config, event_names};
+use vertep_conformance::lean::{bridge_refusal_skipped, compare_run, replay, via_harel};
 use vertep_core::datamodel::{DatamodelRegistry, Event, EventType, Value};
 use vertep_core::ir::{
     Chart, Extension, ExtensionValue, Span, State, StateElement, Transition, VT_NS,
@@ -538,7 +536,7 @@ fn check_decide(tools: &LeanTools, cases: u32) -> Counts {
         }
         judge(tools, &run.lines).map_err(TestCaseError::fail)?;
         match judge_core(tools, &run) {
-            Err(e) if via_harel() && e.contains(BRIDGE_REFUSED) => {
+            Err(e) if bridge_refusal_skipped(&e) => {
                 Err(TestCaseError::reject("the bridge refuses the chart"))
             }
             r => r.map_err(TestCaseError::fail),

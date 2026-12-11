@@ -18,13 +18,14 @@ const REQUIRED: bool = cfg!(feature = "differential");
 /// Whether every violation is one of hareL4's extra rules (change `hareL4-rebase`, R8). vertep-lean's
 /// own `WellFormed` does not have them: stage 5 replaces it with hareL4's, so until then Rust
 /// may reject a chart that `vt-certify` certifies, but only on these rules.
-fn only_hareL4_rules(vs: &[Violation]) -> bool {
+fn only_harel_rules(vs: &[Violation]) -> bool {
     vs.iter().all(|v| {
         matches!(
             v.kind,
             ViolationKind::InvalidName { .. }
                 | ViolationKind::EmptyEventName
                 | ViolationKind::HistoryDefaultMissing
+                | ViolationKind::IllegalHistoryTarget { .. }
                 | ViolationKind::IllegalExtension { .. }
         )
     })
@@ -63,7 +64,7 @@ fn disagreements(tools: &LeanTools, n: usize) -> (Vec<String>, Vec<String>) {
                         let agree = match (&rust, &lean) {
                             (Ok(()), Certification::Certified) => true,
                             (Err(_), Certification::NotWellFormed(_)) => true,
-                            (Err(vs), Certification::Certified) if only_hareL4_rules(vs) => true,
+                            (Err(vs), Certification::Certified) if only_harel_rules(vs) => true,
                             (Err(_), Certification::NotAProjection(m)) => {
                                 undecodable.push(format!("{what}: {m}"));
                                 true

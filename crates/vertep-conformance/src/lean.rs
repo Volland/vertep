@@ -172,6 +172,15 @@ impl LeanLine {
     }
 }
 
+/// Whether a chart the bridge refuses is skipped (the default through hareL4) rather than
+/// reported: `VT_BRIDGE_STRICT=1` reports it, to find the rules the validator still lacks
+/// (change `hareL4-rebase`, task 2.2).
+pub fn bridge_refusal_skipped(error: &str) -> bool {
+    via_harel()
+        && error.contains(crate::differential::BRIDGE_REFUSED)
+        && std::env::var_os("VT_BRIDGE_STRICT").is_none_or(|v| v != "1")
+}
+
 /// Whether the oracle replays through hareL4 (`VT_LEAN_VIA_HAREL=1`; change `hareL4-rebase`,
 /// task 2.3): the chart is bridged to hareL4 and replayed by its interpreter instead of
 /// vertep-lean's own step.

@@ -12,20 +12,22 @@ All crates of the workspace and both npm packages share one version.
 
 - **Breaking, stricter validation** (change `hareL4-rebase`, R8). `validate` adopts the
   well-formedness rules of hareL4, the Lean statechart library vertep-lean is moving onto, so a
-  chart that `validate` accepts also has a well-formed translation there. Four rules are new,
-  with these violations:
+  chart that `validate` accepts also has a well-formed translation there. Four rules are new
+  and one is tighter, with these violations:
   - `InvalidName`: a state or data id that is not an XML `NCName`: it must start with a letter
     or `_`, and continue with letters, digits, `_`, `-` and `.`; no `:` or spaces.
   - `EmptyEventName`: an empty event descriptor on a transition, or an empty `<raise event>`.
   - `HistoryDefaultMissing`: a `<history>` without its default transition. Before, it entered
     its parent's `initial`.
+  - `IllegalHistoryTarget` is stricter: a history default target must be a non-history state
+    under the history's parent, and for a shallow history one of its siblings.
   - `IllegalExtension`: an extension in the empty, SCXML or `https://w3id.org/harel#` namespace,
     with a local name that is not an `NCName`, or a value with characters XML does not allow.
 
   **Migrating stored charts.** Run `validate` over stored charts and fix what it reports: rename
   ids (for example `1st` to `s1`, `a b` to `a_b`), give each `<history>` a default
   `<transition target="...">` to the state it used to default to (the parent's first child, or its
-  `initial`), drop empty event descriptors, and move extensions to your own namespace. A stored
+  `initial`), point each shallow history's default at a sibling, drop empty event descriptors, and move extensions to your own namespace. A stored
   chart that breaks one of these rules is refused at load, like any other violation, until it is
   fixed.
 

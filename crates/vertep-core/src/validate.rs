@@ -169,7 +169,8 @@ pub enum ViolationKind {
     HistoryTransitionCount,
     /// A history default transition with an event or a condition, or without a target.
     IllegalHistoryTransition,
-    /// A history default transition target outside the history's parent.
+    /// A history default transition target that is a history state, outside the history's
+    /// parent, or for a shallow history not one of its siblings (R8, hareL4's rule).
     IllegalHistoryTarget {
         /// The offending target.
         target: String,
@@ -289,7 +290,7 @@ impl core::fmt::Display for ViolationKind {
             ViolationKind::IllegalHistoryTarget { target } => {
                 write!(
                     f,
-                    "history default target `{target}` is outside the history's parent"
+                    "history default target `{target}` must be a non-history state under the history's parent (a sibling, for a shallow history)"
                 )
             }
             ViolationKind::HistoryAtRoot => f.write_str("a history state at the root"),
@@ -645,7 +646,7 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
                     if let Some(p) = flat.parent[i] {
                         for target in &t.targets {
                             if let Some(&ti) = flat.by_id.get(target.as_str())
-                                && !flat.is_descendant(ti, p)
+                                && !history_target_ok(&flat, kind, i, p, ti)
                             {
                                 push(
                                     ViolationKind::IllegalHistoryTarget {
@@ -1052,6 +1053,19 @@ fn check_exec(e: &Exec, state: &str, push: &mut impl FnMut(ViolationKind, NodeRe
             check_block(body, state, push);
         }
         _ => {}
+    }
+}
+
+/// Whether state `ti` may be the default target of the history state `i` whose parent is `p`:
+/// not a history state, below `p`, and for a shallow history a sibling of it.
+// @tg: implements:: [[openspec:chart-model#History Default Target Rule]]
+fn history_target_ok(flat: &Flat<'_>, kind: StateKind, i: usize, p: usize, ti: usize) -> bool {
+    if matches!(flat.states[ti].kind(), StateKind::History(_)) || !flat.is_descendant(ti, p) {
+        return false;
+    }
+    match kind {
+        StateKind::History(crate::ir::HistoryType::Shallow) => flat.parent[ti] == flat.parent[i],
+        _ => true,
     }
 }
 

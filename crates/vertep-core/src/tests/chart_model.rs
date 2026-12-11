@@ -605,6 +605,38 @@ fn a_history_state_needs_its_default() {
     }));
 }
 
+// @tg: verifies:: [[openspec:chart-model#History Default Target Rule#History default target must be a sibling]] {level: unit}
+#[test]
+fn a_shallow_history_default_targets_a_sibling() {
+    let hist = history;
+    let bad = |c: &Chart| {
+        validate(c).is_err_and(|vs| {
+            vs.iter()
+                .any(|v| matches!(v.kind, ViolationKind::IllegalHistoryTarget { .. }))
+        })
+    };
+    let mut inner = compound("d", vec![atomic("d1")]);
+    inner.children.push(atomic("d2"));
+    // a grandchild is fine for a deep history, not for a shallow one
+    for (kind, ok) in [(HistoryType::Deep, true), (HistoryType::Shallow, false)] {
+        let c = chart(vec![compound(
+            "c",
+            vec![atomic("c1"), inner.clone(), hist("h", kind, "d1")],
+        )]);
+        assert_eq!(!bad(&c), ok, "{kind:?}");
+    }
+    // a history state is never a default target
+    let c = chart(vec![compound(
+        "c",
+        vec![
+            atomic("c1"),
+            hist("h", HistoryType::Shallow, "c1"),
+            hist("g", HistoryType::Shallow, "h"),
+        ],
+    )]);
+    assert!(bad(&c));
+}
+
 // @tg: verifies:: [[openspec:chart-model#hareL4 Well-Formedness Rules#Non-foreign extension rejected]] {level: unit}
 #[test]
 fn extensions_must_be_foreign_and_well_formed() {

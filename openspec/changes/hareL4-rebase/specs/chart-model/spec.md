@@ -18,3 +18,10 @@ Validation SHALL also reject what hareL4's `WellFormed` rejects beyond the rules
 #### Scenario: Non-foreign extension rejected
 - **WHEN** an extension is in the SCXML namespace
 - **THEN** validation fails with `IllegalExtension`
+
+### Requirement: History Default Target Rule
+A history state's default transition SHALL target only non-history states below the history's parent, and for a shallow history only siblings of it, as hareL4's `WellFormed` requires.
+
+#### Scenario: History default target must be a sibling
+- **WHEN** a shallow history state's default transition targets a history state, or a state that is not its sibling
+- **THEN** validation fails with `IllegalHistoryTarget` naming the target

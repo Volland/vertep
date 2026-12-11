@@ -430,7 +430,7 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
         match oracle.check(&case, &run) {
             // A chart the bridge refuses (hareL4's `WellFormed` is stricter than vertep's) is
             // outside the comparison through hareL4; task 2.2 states those rules.
-            Err(e) if crate::lean::via_harel() && e.contains(BRIDGE_REFUSED) => {
+            Err(e) if crate::lean::bridge_refusal_skipped(&e) => {
                 skipped.set(skipped.get() + 1);
                 Err(TestCaseError::reject("the bridge refuses the chart"))
             }
