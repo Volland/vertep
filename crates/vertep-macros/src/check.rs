@@ -311,6 +311,7 @@ fn structural_error(
             )
         }
         ViolationKind::EmptyEventName => "an event name is empty".to_string(),
+        ViolationKind::EmptyIf => "an `<if>` needs at least its condition branch".to_string(),
         ViolationKind::HistoryDefaultMissing => {
             "a history state needs exactly one default transition".to_string()
         }

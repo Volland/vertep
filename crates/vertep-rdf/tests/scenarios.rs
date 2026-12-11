@@ -566,6 +566,7 @@ fn shapes_and_ir_validation_agree() {
                         vertep_core::validate::ViolationKind::InvalidName { .. }
                             | vertep_core::validate::ViolationKind::EmptyEventName
                             | vertep_core::validate::ViolationKind::HistoryDefaultMissing
+                            | vertep_core::validate::ViolationKind::EmptyIf
                             | vertep_core::validate::ViolationKind::IllegalHistoryTarget { .. }
                             | vertep_core::validate::ViolationKind::IllegalExtension { .. }
                     )

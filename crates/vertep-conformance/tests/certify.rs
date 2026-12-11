@@ -25,6 +25,7 @@ fn only_harel_rules(vs: &[Violation]) -> bool {
             ViolationKind::InvalidName { .. }
                 | ViolationKind::EmptyEventName
                 | ViolationKind::HistoryDefaultMissing
+                | ViolationKind::EmptyIf
                 | ViolationKind::IllegalHistoryTarget { .. }
                 | ViolationKind::IllegalExtension { .. }
         )

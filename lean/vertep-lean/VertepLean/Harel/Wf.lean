@@ -286,3 +286,97 @@ theorem targetsOk (B : c.Basics) {ids : List String} (hr : ∀ x ∈ ids, x ∈ 
       exact ⟨y, x, by rw [lcaOf_comm]; exact z⟩
 
 end Vertep.Chart
+
+namespace Vertep.Bridge
+
+open Harel.Core
+
+variable {lang : String}
+
+theorem states_eq_map' (cs : List Vertep.State) :
+    states (lang := lang) cs = cs.map (state (lang := lang)) := by
+  induction cs with
+  | nil => rfl
+  | cons a l ih => simp [states, ih]
+
+mutual
+theorem sub_state : ∀ (t u : Vertep.State), u ∈ t.flatten →
+    Sub (state (lang := lang) u) (state (lang := lang) t)
+  | .mk i g e ini ie cs ts en ex ds vs dd xs, u, h => by
+    simp only [Vertep.State.flatten, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact Sub.refl _
+    · obtain ⟨c0, hc0, hs⟩ := sub_states cs u h
+      refine Sub.child (c := state c0) ?_ hs
+      simp only [state, Harel.Core.State.children_mk]
+      rw [states_eq_map']
+      exact List.mem_map_of_mem hc0
+theorem sub_states : ∀ (cs : List Vertep.State) (u : Vertep.State),
+    u ∈ Vertep.State.flattenList cs → ∃ c0 ∈ cs, Sub (state (lang := lang) u) (state c0)
+  | [], u, h => by simp [Vertep.State.flattenList] at h
+  | c :: cs, u, h => by
+    simp only [Vertep.State.flattenList, List.mem_append] at h
+    rcases h with h | h
+    · exact ⟨c, by simp, sub_state c u h⟩
+    · obtain ⟨c0, hc0, hs⟩ := sub_states cs u h
+      exact ⟨c0, by simp [hc0], hs⟩
+end
+
+end Vertep.Bridge
+
+namespace Vertep.Chart
+
+open Harel.Core Vertep.Bridge
+
+variable (c : Vertep.Chart)
+
+theorem nodesF_idx (B : c.Basics) {j : Nat} (hj : j < c.nodesF.length) {s : State}
+    (h : (c.nodesF[j]).state = Bridge.state (lang := c.datamodel) s) : j = c.ix s := by
+  have hj' : j < c.ids.length := by rw [← nodesF_ids]; simpa using hj
+  have h1 : c.ids[j] = s.id := by
+    have : c.ids[j] = (c.nodesF[j]).state.id := by
+      simp only [← nodesF_ids, List.getElem_map]
+    rw [this, h, state_id]
+  have := List.Nodup.idxOf_getElem B.nodup j hj'
+  unfold Chart.ix
+  rw [← h1]; exact this.symm
+
+theorem parAt_G_succ (j : Nat) : parAt c.G (j + 1) = parAt c.nodesF j := by
+  unfold G; rw [nodes_eq]; rfl
+
+theorem parAt_nodesF {j : Nat} (hj : j < c.nodesF.length) :
+    parAt c.nodesF j = (c.nodesF[j]).parent := by
+  unfold parAt; simp [List.getElem?_eq_getElem hj]
+
+theorem parAt_top (B : c.Basics) {s : State} (hs : s ∈ c.states) :
+    parAt c.G (c.gi s) = some 0 := by
+  obtain ⟨j, hj, h1, h2⟩ := flatList_roots (some 0) 1 1 (Bridge.states (lang := c.datamodel) c.states)
+    (Bridge.state s) (by rw [states_eq_map']; exact List.mem_map_of_mem hs)
+  have hj' : j < c.nodesF.length := hj
+  have := nodesF_idx c B hj' h1
+  unfold gi
+  rw [show 1 + c.ix s = c.ix s + 1 by omega, parAt_G_succ, ← this, parAt_nodesF c hj']
+  exact h2
+
+theorem parAt_child (B : c.Basics) {u s : State} (hu : u ∈ c.allStates) (hs : s ∈ u.children) :
+    parAt c.G (c.gi s) = some (c.gi u) := by
+  obtain ⟨s0, hs0, hsub⟩ := sub_states (lang := c.datamodel) c.states u (by
+    unfold Chart.allStates at hu; exact hu)
+  obtain ⟨k, hk, h1, h2⟩ := flatList_occ (some 0) 1 1 (Bridge.states (lang := c.datamodel) c.states)
+    (Bridge.state s0) (Bridge.state u) (by rw [states_eq_map']; exact List.mem_map_of_mem hs0) hsub
+  have hchild : Bridge.state s ∈ (Bridge.state (lang := c.datamodel) u).children := by
+    obtain ⟨id, g, el, ini, ie, cs, ts, en, ex, ds, vs, dd, xs⟩ := u
+    simp only [Bridge.state, Harel.Core.State.children_mk]
+    rw [states_eq_map']
+    exact List.mem_map_of_mem hs
+  obtain ⟨j, hj, h3, h4⟩ := h2 _ hchild
+  have hk' : k < c.nodesF.length := hk
+  have hj' : j < c.nodesF.length := hj
+  have e1 := nodesF_idx c B hk' h1
+  have e2 := nodesF_idx c B hj' h3
+  unfold gi
+  rw [show 1 + c.ix s = c.ix s + 1 by omega, parAt_G_succ, ← e2, parAt_nodesF c hj']
+  have h4' : c.nodesF[j].parent = some (1 + k) := h4
+  rw [h4', e1]
+
+end Vertep.Chart

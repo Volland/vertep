@@ -21,8 +21,8 @@ The Lean package SHALL take the chart IR, the `WellFormed` predicate and its dec
 The Lean package SHALL translate every well-formed Vertep chart to a hareL4 `WFChart` over the Tape datamodel, under the variant vertep's charts run under, and SHALL prove that the translation of a well-formed chart is well formed. The differential oracle SHALL replay the Rust trace corpus through hareL4, with every disagreement listed in a baseline with its reason.
 
 #### Scenario: Well-formedness carried over
-- **WHEN** a chart satisfies Vertep's `WellFormed`
-- **THEN** a theorem gives hareL4's `WellFormed` of its translation
+- **WHEN** a chart satisfies Vertep's `WellFormed` and the rules hareL4 adds (`R8`: XML names, non-empty event names, foreign well-formed extensions, a non-empty `<if>`, one history default with non-history targets)
+- **THEN** a theorem gives hareL4's `WellFormed` of its translation, so `toWFChart` accepts it
 
 #### Scenario: Corpus agrees through hareL4
 - **WHEN** the Rust trace corpus is replayed through the bridge

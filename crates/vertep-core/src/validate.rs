@@ -169,6 +169,8 @@ pub enum ViolationKind {
     HistoryTransitionCount,
     /// A history default transition with an event or a condition, or without a target.
     IllegalHistoryTransition,
+    /// An `<if>` without a branch (hareL4's rule: an `<if>` has its condition).
+    EmptyIf,
     /// A history default transition target that is a history state, outside the history's
     /// parent, or for a shallow history not one of its siblings (R8, hareL4's rule).
     IllegalHistoryTarget {
@@ -293,6 +295,7 @@ impl core::fmt::Display for ViolationKind {
                     "history default target `{target}` must be a non-history state under the history's parent (a sibling, for a shallow history)"
                 )
             }
+            ViolationKind::EmptyIf => f.write_str("an <if> without a branch"),
             ViolationKind::HistoryAtRoot => f.write_str("a history state at the root"),
             ViolationKind::HistoryContent => {
                 f.write_str("a history state with content other than its default transition")
@@ -953,6 +956,7 @@ fn is_xml_char(c: char) -> bool {
 const HAREL_NS: &str = "https://w3id.org/harel#";
 
 /// hareL4's rule for an extension: foreign namespace, `NCName` local name, XML characters.
+// @tg: implements:: [[openspec:chart-model#Foreign Extension Rule]]
 fn check_extensions(
     xs: &[Extension],
     node: NodeRef,
@@ -1031,6 +1035,9 @@ fn check_exec(e: &Exec, state: &str, push: &mut impl FnMut(ViolationKind, NodeRe
             push(conflict("assign", "expr, content"), node(), e.span);
         }
         ExecKind::If { branches } => {
+            if branches.is_empty() {
+                push(ViolationKind::EmptyIf, node(), e.span);
+            }
             for (bi, br) in branches.iter().enumerate() {
                 let is_else = br.cond.is_none();
                 if is_else && bi + 1 != branches.len() {

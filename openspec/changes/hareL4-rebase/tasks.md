@@ -6,7 +6,7 @@
 ## 2. Bridge
 
 - [x] 2.1 `VertepLean.Harel.Bridge`: translate charts to `Harel.Core.WFChart (Harel.Tape …)`, annotated `@tg: implements:: [[openspec:formal-model#hareL4 Bridge]]`
-- [ ] 2.2 Prove that Vertep's `WellFormed` implies hareL4's `WellFormed` of the translation
+- [x] 2.2 Prove that Vertep's `WellFormed` implies hareL4's `WellFormed` of the translation
 - [x] 2.3 Replay the Rust trace corpus through hareL4 with `harel-oracle`'s request translation; record disagreements in a baseline, and annotate the test `@tg: verifies:: [[openspec:formal-model#hareL4 Bridge#Corpus agrees through hareL4]]`
 - [x] 2.4 Send each disagreement to hareL4 as a defect or an erratum
 

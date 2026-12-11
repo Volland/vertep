@@ -637,7 +637,19 @@ fn a_shallow_history_default_targets_a_sibling() {
     assert!(bad(&c));
 }
 
-// @tg: verifies:: [[openspec:chart-model#hareL4 Well-Formedness Rules#Non-foreign extension rejected]] {level: unit}
+// @tg: verifies:: [[openspec:chart-model#hareL4 Well-Formedness Rules#If without a branch rejected]] {level: unit}
+#[test]
+fn an_if_needs_a_branch() {
+    let mut a = atomic("a");
+    a.onentry
+        .push(vec![Exec::new(ExecKind::If { branches: vec![] })]);
+    assert!(
+        validate(&chart(vec![a]))
+            .is_err_and(|vs| { vs.iter().any(|v| matches!(v.kind, ViolationKind::EmptyIf)) })
+    );
+}
+
+// @tg: verifies:: [[openspec:chart-model#Foreign Extension Rule#Non-foreign extension rejected]] {level: unit}
 #[test]
 fn extensions_must_be_foreign_and_well_formed() {
     let ext = |ns: &str, local: &str| Extension {
