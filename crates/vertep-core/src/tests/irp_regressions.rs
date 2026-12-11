@@ -204,11 +204,38 @@ fn history_default_cycles_are_rejected() {
         ViolationKind::HistoryDefaultCycle { .. }
     )));
 
-    // A history state without a default whose parent's initial is a real state is fine and
-    // runs: entering it enters the parent's default.
-    let ok = chart(vec![
+    // Two history states whose defaults lead to each other are a cycle, with explicit defaults.
+    let d = compound(
+        "d",
+        vec![
+            atomic("d1"),
+            history("h1", HistoryType::Shallow, "h2"),
+            history("h2", HistoryType::Shallow, "h1"),
+        ],
+    );
+    assert!(has_violation(&chart(vec![d]), |k| matches!(
+        k,
+        ViolationKind::HistoryDefaultCycle { .. }
+    )));
+
+    // A history state needs its default transition (hareL4's rule, change `hareL4-rebase` R8),
+    // even when its parent's initial is a real state.
+    let missing = chart(vec![
         atomic("s").on(tr("", "h")),
         compound("c", vec![atomic("c1"), history_without_default("h")]),
+    ]);
+    assert!(has_violation(&missing, |k| matches!(
+        k,
+        ViolationKind::HistoryDefaultMissing
+    )));
+    assert!(CompiledChart::new(missing).is_err());
+
+    let ok = chart(vec![
+        atomic("s").on(tr("", "h")),
+        compound(
+            "c",
+            vec![atomic("c1"), history("h", HistoryType::Shallow, "c1")],
+        ),
     ]);
     let cc = compile(ok);
     let o = run_null(&cc);

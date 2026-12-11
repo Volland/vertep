@@ -561,6 +561,81 @@ fn several_violations_reported_together() {
     assert_eq!(errs.len(), 2);
 }
 
+// @tg: verifies:: [[openspec:chart-model#hareL4 Well-Formedness Rules#Invalid name rejected]] {level: unit}
+#[test]
+fn invalid_names_are_rejected() {
+    for id in ["1st", "a b", "a:b"] {
+        let c = chart(vec![atomic(id)]);
+        assert!(
+            validate(&c).is_err_and(|vs| vs
+                .iter()
+                .any(|v| matches!(&v.kind, ViolationKind::InvalidName { id: n } if n == id))),
+            "{id}"
+        );
+    }
+    assert!(validate(&chart(vec![atomic("s_1.a-b")])).is_ok());
+}
+
+// @tg: verifies:: [[openspec:chart-model#hareL4 Well-Formedness Rules#Empty event name rejected]] {level: unit}
+#[test]
+fn empty_event_names_are_rejected() {
+    let mut s = atomic("a");
+    s.transitions.push(tr("", "b"));
+    s.transitions[0].events = vec![alloc::string::String::new()];
+    let c = chart(vec![s, atomic("b")]);
+    assert!(validate(&c).is_err_and(|vs| {
+        vs.iter()
+            .any(|v| matches!(v.kind, ViolationKind::EmptyEventName))
+    }));
+}
+
+// @tg: verifies:: [[openspec:chart-model#hareL4 Well-Formedness Rules#History without default rejected]] {level: unit}
+#[test]
+fn a_history_state_needs_its_default() {
+    let c = chart(vec![compound(
+        "c",
+        vec![
+            atomic("c1"),
+            State::new("h", StateElement::History(HistoryType::Shallow)),
+        ],
+    )]);
+    assert!(validate(&c).is_err_and(|vs| {
+        vs.iter()
+            .any(|v| matches!(v.kind, ViolationKind::HistoryDefaultMissing))
+    }));
+}
+
+// @tg: verifies:: [[openspec:chart-model#hareL4 Well-Formedness Rules#Non-foreign extension rejected]] {level: unit}
+#[test]
+fn extensions_must_be_foreign_and_well_formed() {
+    let ext = |ns: &str, local: &str| Extension {
+        ns: ns.into(),
+        local: local.into(),
+        value: ExtensionValue::Attribute("v".into()),
+        position: 0,
+        span: Span::NONE,
+    };
+    for (ns, local) in [
+        (SCXML_NS, "x"),
+        ("", "x"),
+        ("https://w3id.org/harel#", "variant"),
+        ("urn:example", "1bad"),
+    ] {
+        let mut s = atomic("a");
+        s.extensions.push(ext(ns, local));
+        let c = chart(vec![s]);
+        assert!(
+            validate(&c).is_err_and(|vs| vs
+                .iter()
+                .any(|v| matches!(v.kind, ViolationKind::IllegalExtension { .. }))),
+            "{ns} {local}"
+        );
+    }
+    let mut ok = atomic("a");
+    ok.extensions.push(ext("urn:example", "x"));
+    assert!(validate(&chart(vec![ok])).is_ok());
+}
+
 // @tg: verifies:: [[openspec:chart-model#Well-Formedness Validation#Valid chart accepted]] {level: unit}
 #[test]
 fn valid_chart_accepted() {

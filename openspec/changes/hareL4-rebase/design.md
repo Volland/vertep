@@ -50,6 +50,8 @@ hareL4's core gains a `cancel` operation with a specification rule (hareL4 *Sess
 
 The Rust validator adds hareL4's extra well-formedness rules: XML names for ids, non-empty event names, exactly one history default, foreign well-formed extensions. Task 2.2 is then an unconditional theorem. Stored charts that break the new rules get a migration note.
 
+**Done (task 2.5).** `validate` reports `InvalidName`, `EmptyEventName`, `HistoryDefaultMissing` and `IllegalExtension`. The generator in `vertep-testkit` always gives a history its default. Two pieces wait for later stages: vertep-lean's own `WellFormed` and the RDF shapes still lack the four rules (changing them reaches the RDF equivalence proof of stage 4, and stage 5 deletes `WellFormed`), so the Rust-vs-Lean validation and shapes comparisons accept Rust rejecting on exactly these rules. `IllegalExtension` checks the namespace, the local name and the XML characters of the value; it does not parse an element extension's XML. The migration note is in `CHANGELOG.md`.
+
 ### R9. Inline markup is written again by hareL4 (erratum)
 
 vertep passes an `<invoke>`'s inline markup on as written; hareL4 keeps parsed fragments and writes them again, so `&gt;` in an attribute comes back as `>` and a prefix as a default namespace. Both are the same XML. This is recorded as an erratum, not changed in hareL4: the generated differentials replace inline invoke markup with plain text (`without_host_src`). A lone text body is passed on raw by both (hareL4 0.1.3 and 0.1.4).

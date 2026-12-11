@@ -1003,7 +1003,8 @@ impl Gen {
         (
             self.id(),
             any::<bool>(),
-            option::of(self.default_transition()),
+            // hareL4's rule (change `hareL4-rebase`, R8): a history state has its default.
+            self.default_transition().prop_map(Some),
             self.exts(),
         )
             .prop_map(|(id, deep, default, extensions)| {

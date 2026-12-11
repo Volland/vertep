@@ -98,7 +98,7 @@ fn compound_state_with_initial_child() {
 fn document_order_preserved() {
     let chart = load(
         "vertep: 1\nname: p\nstates:\n  p:\n    type: parallel\n    states:\n      c: {}\n      \
-         a: {}\n      b: {}\n  h:\n    states:\n      x: {}\n      hist: { type: history, history: deep }\n",
+         a: {}\n      b: {}\n  h:\n    states:\n      x: {}\n      hist: { type: history, history: deep, transitions: [ { target: x } ] }\n",
     );
     let p = &chart.states[0];
     assert_eq!(p.element, StateElement::Parallel);

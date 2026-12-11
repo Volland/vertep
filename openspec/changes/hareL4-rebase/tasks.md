@@ -7,10 +7,10 @@
 
 - [x] 2.1 `VertepLean.Harel.Bridge`: translate charts to `Harel.Core.WFChart (Harel.Tape …)`, annotated `@tg: implements:: [[openspec:formal-model#hareL4 Bridge]]`
 - [ ] 2.2 Prove that Vertep's `WellFormed` implies hareL4's `WellFormed` of the translation
-- [ ] 2.3 Replay the Rust trace corpus through hareL4 with `harel-oracle`'s request translation; record disagreements in a baseline, and annotate the test `@tg: verifies:: [[openspec:formal-model#hareL4 Bridge#Corpus agrees through hareL4]]`
-- [ ] 2.4 Send each disagreement to hareL4 as a defect or an erratum
+- [x] 2.3 Replay the Rust trace corpus through hareL4 with `harel-oracle`'s request translation; record disagreements in a baseline, and annotate the test `@tg: verifies:: [[openspec:formal-model#hareL4 Bridge#Corpus agrees through hareL4]]`
+- [x] 2.4 Send each disagreement to hareL4 as a defect or an erratum
 
-- [ ] 2.5 Rust validator: add hareL4's extra rules (R8), with a migration note for stored charts
+- [x] 2.5 Rust validator: add hareL4's extra rules (R8), with a migration note for stored charts
 - [x] 2.6 Require the hareL4 release with `m6-rebase-support` (R5–R7); remove the generated differential's cancel and budget exclusions, and close the generated differential through hareL4
 
 ## 3. Consumers above the step
