@@ -495,6 +495,7 @@ fn check_decide(tools: &LeanTools, cases: u32) -> Counts {
             cases,
             failure_persistence: None,
             max_global_rejects: cases.saturating_mul(16).max(256),
+            max_local_rejects: 1 << 20,
             max_shrink_iters: 512,
             ..Config::default()
         },

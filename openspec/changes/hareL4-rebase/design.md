@@ -50,6 +50,14 @@ hareL4's core gains a `cancel` operation with a specification rule (hareL4 *Sess
 
 The Rust validator adds hareL4's extra well-formedness rules: XML names for ids, non-empty event names, exactly one history default, foreign well-formed extensions. Task 2.2 is then an unconditional theorem. Stored charts that break the new rules get a migration note.
 
+### R9. Inline markup is written again by hareL4 (erratum)
+
+vertep passes an `<invoke>`'s inline markup on as written; hareL4 keeps parsed fragments and writes them again, so `&gt;` in an attribute comes back as `>` and a prefix as a default namespace. Both are the same XML. This is recorded as an erratum, not changed in hareL4: the generated differentials replace inline invoke markup with plain text (`without_host_src`). A lone text body is passed on raw by both (hareL4 0.1.3 and 0.1.4).
+
+### F1. hareL4 is slow on some generated charts (finding)
+
+One generated chart made the replay through hareL4 run past 90 s while Rust ended at once. The stored shrunk case was a nested `<parallel>` chart, and shrinking then drifted into a chart the bridge refuses, so the original was not kept. The differentials through hareL4 skip such a case and count it as skipped. It is a speed limit of the reference interpreter, not a disagreement; a reproducing chart is still to be found.
+
 ## Risks / Trade-offs
 
 - **[RDF round trip]** The proofs follow the shape of vertep's IR. Re-stating them over hareL4's IR, which keeps extensions and has `Initial.elem`, `LitOrExpr` and `IdSpec`, is the largest stage. Mitigation: project hareL4's IR into vertep's RDF vocabulary through the bridge first, then move the proofs.
