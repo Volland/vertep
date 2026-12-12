@@ -178,4 +178,98 @@ theorem clausesOk_branches : ∀ (bs : List (Option Vertep.Expr × List Vertep.E
     exact ⟨actsOk_block b h.1 hw.1, clausesOk_branches bs h.2 hw.2⟩
 end
 
+/-! ## The states of the translated chart -/
+
+theorem states_eq_map : ∀ (cs : List Vertep.State), states (lang := lang) cs = cs.map state
+  | [] => rfl
+  | c :: cs => by simp only [states, List.map_cons, states_eq_map cs]
+
+theorem children_state (u : Vertep.State) :
+    (state (lang := lang) u).children = u.children.map state := by
+  cases u with
+  | mk i g e ini ie cs ts en ex ds vs dd xs =>
+    simp only [state, Harel.Core.State.children, states_eq_map]
+    rfl
+
+mutual
+theorem preorder_origin : ∀ (u : Vertep.State) (hs : Harel.Core.State (Harel.Tape.Tape lang)),
+    hs ∈ (state (lang := lang) u).preorder → ∃ x ∈ u.flatten, hs = state x
+  | .mk i g e ini ie cs ts en ex ds vs dd xs, hs, h => by
+    simp only [state, Harel.Core.State.preorder, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact ⟨.mk i g e ini ie cs ts en ex ds vs dd xs, by simp [Vertep.State.flatten], rfl⟩
+    · obtain ⟨x, hx, rfl⟩ := preorderList_origin cs hs h
+      exact ⟨x, by simp [Vertep.State.flatten, hx], rfl⟩
+theorem preorderList_origin : ∀ (cs : List Vertep.State) (hs : Harel.Core.State (Harel.Tape.Tape lang)),
+    hs ∈ Harel.Core.State.preorderList (states (lang := lang) cs) →
+      ∃ x ∈ Vertep.State.flattenList cs, hs = state x
+  | [], hs, h => by simp [states, Harel.Core.State.preorderList] at h
+  | u :: cs, hs, h => by
+    simp only [states, Harel.Core.State.preorderList, List.mem_append] at h
+    rcases h with h | h
+    · obtain ⟨x, hx, rfl⟩ := preorder_origin u hs h
+      exact ⟨x, by simp [Vertep.State.flattenList, hx], rfl⟩
+    · obtain ⟨x, hx, rfl⟩ := preorderList_origin cs hs h
+      exact ⟨x, by simp [Vertep.State.flattenList, hx], rfl⟩
+end
+
+theorem mem_children_state {v u : Vertep.State} (h : u ∈ v.children) :
+    state (lang := lang) u ∈ (state (lang := lang) v).children := by
+  rw [children_state]
+  exact List.mem_map.mpr ⟨u, h, rfl⟩
+
+mutual
+theorem sub_tstate : ∀ (v u : Vertep.State), u ∈ v.flatten →
+    Harel.Core.Sub (state (lang := lang) u) (state (lang := lang) v)
+  | .mk i g e ini ie cs ts en ex ds vs dd xs, u, h => by
+    simp only [Vertep.State.flatten, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact .refl _
+    · obtain ⟨ch, hch, hu⟩ := sub_tstateList cs u h
+      exact .child (mem_children_state (v := .mk i g e ini ie cs ts en ex ds vs dd xs) hch) hu
+theorem sub_tstateList : ∀ (cs : List Vertep.State) (u : Vertep.State),
+    u ∈ Vertep.State.flattenList cs → ∃ ch ∈ cs,
+      Harel.Core.Sub (state (lang := lang) u) (state (lang := lang) ch)
+  | [], u, h => by simp [Vertep.State.flattenList] at h
+  | x :: cs, u, h => by
+    simp only [Vertep.State.flattenList, List.mem_append] at h
+    rcases h with h | h
+    · exact ⟨x, List.mem_cons_self .., sub_tstate x u h⟩
+    · obtain ⟨ch, hch, hu⟩ := sub_tstateList cs u h
+      exact ⟨ch, List.mem_cons_of_mem _ hch, hu⟩
+end
+
+theorem toWFChart_val {c : Vertep.Chart} {w : WFChart (Dm c)} (hw : c.toWFChart = .ok w) :
+    w.1 = c.toHarel := by
+  unfold Vertep.Chart.toWFChart at hw
+  split at hw
+  · cases hw; rfl
+  · cases hw
+
+theorem sub_root {c : Vertep.Chart} {u : Vertep.State} (hu : u ∈ c.allStates) :
+    Harel.Core.Sub (state (lang := c.datamodel) u) (c.toHarel).root := by
+  obtain ⟨top, htop, hsub⟩ := sub_tstateList (lang := c.datamodel) c.states u hu
+  refine .child ?_ hsub
+  show state top ∈ (c.toHarel).states
+  simp only [Vertep.Chart.toHarel, states_eq_map]
+  exact List.mem_map.mpr ⟨top, htop, rfl⟩
+
+/-- Every state of the translated chart is its root or the translation of a state of the chart. -/
+theorem state_origin {c : Vertep.Chart} {w : WFChart (Dm c)} (hw : c.toWFChart = .ok w)
+    (i : Fin w.n) :
+    w.state i = (c.toHarel).root ∨ ∃ u ∈ c.allStates, w.state i = state (lang := c.datamodel) u := by
+  have hmem : w.state i ∈ w.1.root.preorder := by
+    rw [← Harel.Core.flat_states none 0 0 w.1.root]
+    exact List.mem_map.mpr ⟨w.node i, List.getElem_mem _, rfl⟩
+  rw [toWFChart_val hw] at hmem
+  change w.state i ∈ (c.toHarel).root.preorder at hmem
+  simp only [Harel.Core.Chart.root, Harel.Core.State.preorder, List.mem_cons] at hmem
+  rcases hmem with h | h
+  · exact .inl h
+  · right
+    have : w.state i ∈ Harel.Core.State.preorderList (states (lang := c.datamodel) c.states) := by
+      simpa [Vertep.Chart.toHarel] using h
+    obtain ⟨x, hx, hs⟩ := preorderList_origin c.states _ this
+    exact ⟨x, hx, hs⟩
+
 end Vertep.Bridge
