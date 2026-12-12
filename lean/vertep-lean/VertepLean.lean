@@ -69,3 +69,4 @@ import VertepLean.Harel.Bridge
 import VertepLean.Harel.WfMain
 import VertepLean.Harel.Theorems
 import VertepLean.Harel.Legal
+import VertepLean.Harel.Typed
