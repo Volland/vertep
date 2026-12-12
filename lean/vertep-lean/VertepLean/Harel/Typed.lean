@@ -409,17 +409,32 @@ theorem pres_readM (x : String) :
   · intro s hs a ha; exact read_typed Γ x s ctx a hs ha
 
 theorem pres_evalLitOrExpr (x : LitOrExpr (TDm lang)) :
-    Pres Γ (evalLitOrExpr ctx x) (fun _ => True) := by
+    Pres Γ (evalLitOrExpr ctx x) (fun r => ∀ m, x = .lit m → r = m) := by
   cases x with
-  | lit s => exact pres_pure Γ s _ trivial
+  | lit s => exact pres_pure Γ s _ (fun m h => by cases h; rfl)
   | expr e =>
     simp only [evalLitOrExpr]
     refine pres_bind Γ (Q := fun _ => True) ?_ ?_
     · exact pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx e) (fun _ _ _ _ => trivial)
     · intro v _
       cases (TDm lang).toStr v with
-      | some s => exact pres_pure Γ s _ trivial
+      | some s => exact pres_pure Γ s _ (fun m h => by cases h)
       | none => exact pres_throw Γ _ _
+
+theorem pres_map {α β : Type} {m : Harel.Core.EM (TDm lang) α} {Q : α → Prop} {f : α → β} {R : β → Prop}
+    (hm : Pres Γ m Q) (hf : ∀ a, Q a → R (f a)) : Pres Γ (f <$> m : Harel.Core.EM (TDm lang) β) R := by
+  rw [map_eq_pure_bind]
+  exact pres_bind Γ hm fun a ha => pres_pure Γ _ _ (hf a ha)
+
+theorem pres_evalOpt (x : Option (LitOrExpr (TDm lang))) :
+    Pres Γ (evalOpt ctx x)
+      (fun r => (∀ m, x = some (.lit m) → r = some m) ∧ (x = none → r = none)) := by
+  cases x with
+  | none => exact pres_pure Γ _ _ ⟨fun m h => (by cases h), fun _ => rfl⟩
+  | some y =>
+    simp only [evalOpt]
+    exact pres_map Γ (pres_evalLitOrExpr Γ ctx y) fun a ha =>
+      ⟨fun m h => (by cases h; rw [ha m rfl]), fun h => (by cases h)⟩
 
 /-- Pointwise `Q` on two lists. -/
 inductive All2 {α β : Type} (Q : α → β → Prop) : List α → List β → Prop
