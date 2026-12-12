@@ -384,4 +384,139 @@ theorem suffix_evalContent (t : String) :
 
 end ops
 
+/-! ## Evaluation of attributes, contents and payloads -/
+
+section eval
+
+open Harel.Core
+
+abbrev TDm (lang : String) := Harel.Tape.Tape lang
+
+variable (ctx : Ctx)
+
+theorem pres_evalExprM (x : String) :
+    Pres Γ (EM.dm (D := TDm lang) fun s => (TDm lang).evalExpr s ctx x)
+      (fun v => ValTyped Γ (Γ.expr x) (tvalToValue v)) := by
+  apply pres_dm
+  · intro s; exact suffix_evalExpr s ctx x
+  · intro s hs a ha; exact evalExpr_typed Γ x s ctx a hs ha
+
+theorem pres_readM (x : String) :
+    Pres Γ (EM.dm (D := TDm lang) fun s => (TDm lang).read s ctx x)
+      (fun v => ValTyped Γ (Γ.expr x) (tvalToValue v)) := by
+  apply pres_dm
+  · intro s; exact suffix_read s ctx x
+  · intro s hs a ha; exact read_typed Γ x s ctx a hs ha
+
+theorem pres_evalLitOrExpr (x : LitOrExpr (TDm lang)) :
+    Pres Γ (evalLitOrExpr ctx x) (fun _ => True) := by
+  cases x with
+  | lit s => exact pres_pure Γ s _ trivial
+  | expr e =>
+    simp only [evalLitOrExpr]
+    refine pres_bind Γ (Q := fun _ => True) ?_ ?_
+    · exact pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx e) (fun _ _ _ _ => trivial)
+    · intro v _
+      cases (TDm lang).toStr v with
+      | some s => exact pres_pure Γ s _ trivial
+      | none => exact pres_throw Γ _ _
+
+/-- Pointwise `Q` on two lists. -/
+inductive All2 {α β : Type} (Q : α → β → Prop) : List α → List β → Prop
+  | nil : All2 Q [] []
+  | cons {a b l m} : Q a b → All2 Q l m → All2 Q (a :: l) (b :: m)
+
+/-- The value of a `<content>` has the static type of its source. -/
+def ContentVal : Harel.Core.Content (TDm lang) → TVal → Prop
+  | .expr e, v => ValTyped Γ (Γ.expr e) (tvalToValue v)
+  | .text t, v => ValTyped Γ (Γ.content t) (tvalToValue v)
+  | .markup _, _ => True
+
+theorem pres_evalContent (c : Harel.Core.Content (TDm lang)) :
+    Pres Γ (evalContent ctx c) (ContentVal Γ c) := by
+  cases c with
+  | expr e =>
+    exact pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx e)
+      (fun s hs a ha => evalExpr_typed Γ e s ctx a hs ha)
+  | text t =>
+    exact pres_dm Γ _ _ (fun s => suffix_evalContent s t)
+      (fun s hs a ha => evalContent_typed Γ t s a hs ha)
+  | markup m =>
+    exact pres_dm Γ _ _ (fun s => suffix_evalContent s _) (fun _ _ _ _ => trivial)
+
+theorem pres_mapM {α β : Type} (f : α → Harel.Core.EM (TDm lang) β) (Q : α → β → Prop)
+    (hf : ∀ a, Pres Γ (f a) (Q a)) :
+    ∀ l : List α, Pres Γ (l.mapM f) (All2 Q l)
+  | [] => by
+    simp only [List.mapM_nil]
+    exact pres_pure Γ [] _ All2.nil
+  | a :: l => by
+    simp only [List.mapM_cons]
+    refine pres_bind Γ (hf a) fun b hb => ?_
+    refine pres_bind Γ (pres_mapM f Q hf l) fun bs hbs => ?_
+    exact pres_pure Γ (b :: bs) _ (All2.cons hb hbs)
+
+/-- What a `<param>` evaluates to: its name and a value typed by its source. -/
+def ParamVal (p : Harel.Core.Param (TDm lang)) : String × TVal → Prop
+  | (k, v) => k = p.name ∧ match p.value with
+    | Sum.inl e => ValTyped Γ (Γ.expr e) (tvalToValue v)
+    | Sum.inr l => ValTyped Γ (Γ.expr l) (tvalToValue v)
+
+theorem pres_evalParam (p : Harel.Core.Param (TDm lang)) : Pres Γ (evalParam ctx p) (ParamVal Γ p) := by
+  unfold evalParam
+  cases hp : p.value with
+  | inl e =>
+    simp only
+    refine pres_bind Γ (Q := fun v => ValTyped Γ (Γ.expr e) (tvalToValue v)) ?_ ?_
+    · exact pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx e)
+        (fun s hs a ha => evalExpr_typed Γ e s ctx a hs ha)
+    · intro v hv
+      exact pres_pure Γ _ _ ⟨rfl, by simpa [hp] using hv⟩
+  | inr l =>
+    simp only
+    refine pres_bind Γ (Q := fun v => ValTyped Γ (Γ.expr l) (tvalToValue v)) ?_ ?_
+    · exact pres_dm Γ _ _ (fun s => suffix_read s ctx l)
+        (fun s hs a ha => read_typed Γ l s ctx a hs ha)
+    · intro v hv
+      exact pres_pure Γ _ _ ⟨rfl, by simpa [hp] using hv⟩
+
+/-- The payloads `evalPayload` can compute from typed answers. -/
+def PayT (names : List String) (ps : List (Harel.Core.Param (TDm lang)))
+    (c : Option (Harel.Core.Content (TDm lang))) (d : Option TVal) : Prop :=
+  match c with
+  | some ct => ∃ v, d = some v ∧ ContentVal Γ ct v
+  | none =>
+    (names.isEmpty = true ∧ ps.isEmpty = true ∧ d = none) ∨
+      ∃ nl pv, All2 (fun l (kv : String × TVal) => kv.1 = l ∧ ValTyped Γ (Γ.expr l) (tvalToValue kv.2))
+          names nl ∧ All2 (ParamVal Γ) ps pv ∧ d = some (.obj (nl ++ pv))
+
+theorem pres_evalPayload (names : List String) (ps : List (Harel.Core.Param (TDm lang)))
+    (c : Option (Harel.Core.Content (TDm lang))) :
+    Pres Γ (evalPayload ctx names ps c) (PayT Γ names ps c) := by
+  unfold evalPayload
+  cases c with
+  | some ct =>
+    simp only
+    refine pres_bind Γ (pres_evalContent Γ ctx ct) fun v hv => ?_
+    exact pres_pure Γ _ _ ⟨v, rfl, hv⟩
+  | none =>
+    simp only
+    split
+    · rename_i h
+      refine pres_pure Γ _ _ (Or.inl ?_)
+      simp only [Bool.and_eq_true] at h
+      exact ⟨h.1, h.2, rfl⟩
+    · rename_i h
+      refine pres_bind Γ (Q := All2 (fun l (kv : String × TVal) =>
+        kv.1 = l ∧ ValTyped Γ (Γ.expr l) (tvalToValue kv.2)) names)
+        (pres_mapM Γ _ (fun l (kv : String × TVal) => kv.1 = l ∧ ValTyped Γ (Γ.expr l) (tvalToValue kv.2)) ?_ names) ?_
+      · intro l
+        refine pres_bind Γ (pres_readM Γ ctx l) fun v hv => ?_
+        exact pres_pure Γ _ _ ⟨rfl, hv⟩
+      · intro nl hnl
+        refine pres_bind Γ (pres_mapM Γ _ (ParamVal Γ) (pres_evalParam Γ ctx) ps) fun pv hpv => ?_
+        exact pres_pure Γ _ _ (Or.inr ⟨nl, pv, hnl, hpv, rfl⟩)
+
+end eval
+
 end Vertep.Bridge
