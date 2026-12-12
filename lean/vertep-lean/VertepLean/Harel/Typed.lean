@@ -879,6 +879,71 @@ theorem execClauses_holds (hP : Plat Γ lang) : ∀ (cl : List (Harel.Core.Claus
       exact execClauses_holds hP cs h.2 _ (hts s' hsu)
 end
 
+theorem pres_attempt {α : Type} {m : Harel.Core.EM (TDm lang) α} {Q : α → Prop}
+    (hm : Pres Γ m Q) : Pres Γ (EM.attempt m) (fun _ => True) := by
+  unfold EM.attempt
+  exact pres_tryCatch Γ (pres_map Γ hm fun _ _ => trivial) fun e => pres_pure Γ _ _ trivial
+
+theorem pres_freshInvokeId (s : String) :
+    Pres Γ (freshInvokeId s : Harel.Core.EM (TDm lang) String) (fun _ => True) := by
+  unfold freshInvokeId
+  refine pres_bind Γ (Q := fun _ => True) (pres_getEx Γ) fun st _ => ?_
+  refine pres_bind Γ (Q := fun _ => True) (pres_modifyEx Γ _ fun st hst => hst) fun _ _ => ?_
+  exact pres_pure Γ _ _ trivial
+
+theorem pres_evalIdSpec (fresh : Harel.Core.EM (TDm lang) String) (hf : Pres Γ fresh (fun _ => True))
+    (x : IdSpec (TDm lang)) : Pres Γ (evalIdSpec ctx fresh x) (fun _ => True) := by
+  cases x with
+  | lit i => exact pres_pure Γ _ _ trivial
+  | none =>
+    unfold evalIdSpec
+    refine pres_bind Γ (Q := fun _ => True) hf fun i _ => ?_
+    exact pres_pure Γ _ _ trivial
+  | loc l =>
+    unfold evalIdSpec
+    refine pres_bind Γ (Q := fun _ => True) hf fun i _ => ?_
+    refine pres_bind Γ (Q := fun _ => True)
+      (pres_dm Γ _ _ (fun s => suffix_assign s ctx l _) (fun _ _ _ _ => trivial)) fun _ _ => ?_
+    exact pres_pure Γ _ _ trivial
+
+theorem pres_invContent (c : Option (Harel.Core.Content (TDm lang))) :
+    Pres Γ (match c with
+      | none => pure none
+      | some (.markup m) => pure (some ((TDm lang).ofString (markupText m)))
+      | some ct => some <$> evalContent ctx ct : Harel.Core.EM (TDm lang) (Option TVal))
+      (fun _ => True) := by
+  cases c with
+  | none => exact pres_pure Γ _ _ trivial
+  | some ct =>
+    cases ct with
+    | markup m => exact pres_pure Γ _ _ trivial
+    | expr e => exact pres_map Γ (pres_evalContent Γ ctx (.expr e)) fun _ _ => trivial
+    | text t => exact pres_map Γ (pres_evalContent Γ ctx (.text t)) fun _ _ => trivial
+
+theorem pres_evalInvoke (inv : Harel.Core.Invoke (TDm lang)) (s : String) :
+    Pres Γ (evalInvoke ctx inv s) (fun _ => True) := by
+  unfold evalInvoke
+  refine pres_bind Γ (Q := fun _ => True)
+    (pres_evalIdSpec Γ ctx _ (pres_freshInvokeId Γ s) inv.id) fun p _ => ?_
+  refine pres_bind Γ (Q := fun _ => True) (pres_attempt Γ (pres_evalOpt Γ ctx inv.type)) fun type _ => ?_
+  refine pres_bind Γ (Q := fun _ => True) (pres_attempt Γ (pres_evalOpt Γ ctx inv.src)) fun src _ => ?_
+  refine pres_bind Γ (Q := fun _ => True) ?_ fun content _ => ?_
+  · cases inv.content with
+    | none => exact pres_attempt Γ (pres_pure Γ _ (fun _ => True) trivial)
+    | some ct =>
+      cases ct with
+      | markup m => exact pres_attempt Γ (pres_pure Γ _ (fun _ => True) trivial)
+      | expr e =>
+        exact pres_attempt Γ (pres_map Γ (R := fun _ => True) (pres_evalContent Γ ctx (.expr e)) fun _ _ => trivial)
+      | text t =>
+        exact pres_attempt Γ (pres_map Γ (R := fun _ => True) (pres_evalContent Γ ctx (.text t)) fun _ _ => trivial)
+  refine pres_bind Γ (Q := fun _ => True)
+    (pres_attempt Γ (pres_evalPayload Γ ctx inv.namelist inv.params none)) fun data _ => ?_
+  repeat' (first
+    | exact pres_pure Γ _ _ trivial
+    | exact pres_throw Γ _ _
+    | split)
+
 end eval
 
 end Vertep.Bridge
