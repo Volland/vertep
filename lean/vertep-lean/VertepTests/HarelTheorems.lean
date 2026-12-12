@@ -1,4 +1,4 @@
-import VertepLean.Harel.Theorems
+import VertepLean.Harel.Legal
 
 /-! # The step theorems through hareL4, applied -/
 
@@ -44,5 +44,22 @@ theorem no_undeclared_locations {c : Vertep.Chart} {w : WFChart (Dm c)}
     (hw : c.toWFChart = .ok w) (cfg) (d) (h : Instr.declare cfg d ∈ startInstrs w) :
     ∃ s, ∃ d' ∈ (w.state s).data, d'.id = d.id :=
   (requests_declared hw).1 cfg d h
+
+/-- No compound state active after a start and any macrosteps has two active children. -/
+-- @tg: verifies:: [[openspec:formal-model#Configuration Well-Formedness Theorem#Compound exclusivity]] {level: unit}
+theorem step_compound_exclusive {c : Vertep.Chart} {w : WFChart (Dm c)}
+    (hw : c.toWFChart = .ok w) {s : Snapshot (Dm c) w.n} (h : Reach w s) (i : Fin w.n)
+    (hi : s.config.mem i = true) (hk : w.kind i = .state) (ha : w.isAtomic i = false)
+    (j j' : Fin w.n) (hj : w.parent j = some i) (hj' : w.parent j' = some i)
+    (mj : s.config.mem j = true) (mj' : s.config.mem j' = true) : j' = j :=
+  compound_exclusivity hw h i hi hk ha j j' hj hj' mj mj'
+
+/-- Every region of an active parallel state is active. -/
+-- @tg: verifies:: [[openspec:formal-model#Configuration Well-Formedness Theorem#Parallel completeness]] {level: unit}
+theorem step_parallel_complete {c : Vertep.Chart} {w : WFChart (Dm c)}
+    (hw : c.toWFChart = .ok w) {s : Snapshot (Dm c) w.n} (h : Reach w s) (i j : Fin w.n)
+    (hi : s.config.mem i = true) (hk : w.kind i = .parallel) (hj : w.parent j = some i)
+    (hh : w.isHistory j = false) : s.config.mem j = true :=
+  parallel_completeness hw h i j hi hk hj hh
 
 end Vertep.Test.Harel

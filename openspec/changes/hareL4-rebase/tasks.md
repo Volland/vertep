@@ -17,7 +17,7 @@
 
 - [x] 3.1a `Oracle` and `Json` on hareL4's replay; the oracle no longer imports `Step`
 - [x] 3.1b `Theorems` and `Certify` on hareL4's `Interp` and `Spec` (`Harel/Theorems.lean`; the old `Theorems` stays until 3.2 and 3.3 stop using it, and goes in stage 5)
-- [ ] 3.2 `Config`: keep what is vertep-specific, use `Harel.Core.Compiled` for the rest
+- [x] 3.2 `Config`: nothing in it was vertep-specific, so it is deleted; `Harel/Legal.lean` restates the theorem from hareL4's `Spec.start_legal` and `Spec.macrostep_legal`
 - [ ] 3.3 `TypedStep` on `Harel.Core.Invariant`; fill `TypedStepSoundness`
 
 ## 4. RDF

@@ -88,3 +88,7 @@ Stage 2 so far: `VertepLean.Harel.Bridge` translates charts, and `vertep-oracle`
 
 `VertepLean/Harel/Theorems.lean` restates step and start determinism, transition selection (enabled, conflict-free, optimal) and declared `<data>` requests on the translated chart, each as hareL4's theorem under `c.toWFChart = .ok w`. `Certify` lists these names in its certificates and no longer imports `Theorems`. The old `Theorems` stays because `Config` and `TypedStep` still use it; stage 5 deletes it. Known gap: `Certify` decides vertep's `WellFormed`, which lacks the R8 rules, so a certificate does not yet imply `toWFChart_ok`; stage 4 adds them to `WellFormed`.
 
+### Done (task 3.2)
+
+`VertepLean/Config` (7.3k lines, 23 files) is deleted. `VertepLean/Harel/Legal.lean` proves `configuration_wellformedness`, `compound_exclusivity` and `parallel_completeness` for the snapshots reachable by a start and macrosteps of the translated chart (`Reach`), from hareL4's `Spec.start_legal` and `Spec.macrostep_legal`. Cancelling is not in `Reach`: a cancelled snapshot is finished and has no configuration to be legal. The tree lemmas that `Rdf/Equiv` used (`state_inj`, `parentOf_eq`, `pos`, `pigeonhole` and the rest, about 400 lines) moved to `Rdf/Equiv/TreeFacts.lean`; stage 4 can replace them with the `WfTree` lemmas. The new `Compound exclusivity` and `Parallel completeness` tests are over the translated chart's `Fin` states.
+

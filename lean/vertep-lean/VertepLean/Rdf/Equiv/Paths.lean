@@ -1,5 +1,5 @@
 import VertepLean.Rdf.Equiv.Theorem
-import VertepLean.Config.CompileRank
+import VertepLean.Rdf.Equiv.TreeFacts
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedSectionVars false
