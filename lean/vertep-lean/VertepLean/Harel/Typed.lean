@@ -726,6 +726,10 @@ def ClausesOk : List (Harel.Core.Clause (TDm lang)) → Prop
   | .mk _ b :: cs => ActsOk b ∧ ClausesOk cs
 end
 
+/-- A state function that keeps the invariant. -/
+def HoldsD (f : ExState (TDm lang) → ExState (TDm lang)) : Prop :=
+  ∀ st, Holds Γ st → Holds Γ (f st)
+
 /-- A state transformer that keeps the invariant. -/
 def HoldsP (f : ExState (TDm lang) → ExState (TDm lang) × Bool) : Prop :=
   ∀ st, Holds Γ st → Holds Γ (f st).1
@@ -906,20 +910,6 @@ theorem pres_evalIdSpec (fresh : Harel.Core.EM (TDm lang) String) (hf : Pres Γ 
       (pres_dm Γ _ _ (fun s => suffix_assign s ctx l _) (fun _ _ _ _ => trivial)) fun _ _ => ?_
     exact pres_pure Γ _ _ trivial
 
-theorem pres_invContent (c : Option (Harel.Core.Content (TDm lang))) :
-    Pres Γ (match c with
-      | none => pure none
-      | some (.markup m) => pure (some ((TDm lang).ofString (markupText m)))
-      | some ct => some <$> evalContent ctx ct : Harel.Core.EM (TDm lang) (Option TVal))
-      (fun _ => True) := by
-  cases c with
-  | none => exact pres_pure Γ _ _ trivial
-  | some ct =>
-    cases ct with
-    | markup m => exact pres_pure Γ _ _ trivial
-    | expr e => exact pres_map Γ (pres_evalContent Γ ctx (.expr e)) fun _ _ => trivial
-    | text t => exact pres_map Γ (pres_evalContent Γ ctx (.text t)) fun _ _ => trivial
-
 theorem pres_evalInvoke (inv : Harel.Core.Invoke (TDm lang)) (s : String) :
     Pres Γ (evalInvoke ctx inv s) (fun _ => True) := by
   unfold evalInvoke
@@ -943,6 +933,57 @@ theorem pres_evalInvoke (inv : Harel.Core.Invoke (TDm lang)) (s : String) :
     | exact pres_pure Γ _ _ trivial
     | exact pres_throw Γ _ _
     | split)
+
+theorem pres_evalData (d : Harel.Core.DataDecl (TDm lang)) :
+    Pres Γ (evalData ctx d) (fun _ => True) := by
+  unfold evalData
+  split
+  · exact pres_map Γ (pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx _) (fun _ _ _ _ => trivial))
+      fun _ _ => trivial
+  · exact pres_map Γ (R := fun _ => True) (pres_mono Γ (pres_evalContent Γ ctx _) fun _ _ => trivial)
+      fun _ _ => trivial
+  · exact pres_pure Γ _ _ trivial
+
+theorem holds_runDeclare (hP : Plat Γ lang) (d : Harel.Core.DataDecl (TDm lang)) :
+    HoldsD Γ (runDeclare ctx d) := by
+  intro st hs
+  unfold runDeclare
+  split
+  · exact holds_runEM Γ hP (pres_dm Γ _ _ (fun s => suffix_declare s _ _) (fun _ _ _ _ => trivial)) st hs
+  · obtain ⟨h1, -⟩ := pres_evalData Γ ctx d st hs
+    rcases hr : Harel.Core.EM.run (evalData ctx d) st with ⟨r, st'⟩
+    rw [hr] at h1
+    cases r with
+    | error e => exact holds_raiseError Γ hP h1 e
+    | ok v =>
+      exact holds_runEM Γ hP (pres_dm Γ _ _ (fun s => suffix_declare s _ _) (fun _ _ _ _ => trivial)) st' h1
+
+/-- The data of `done.state.<id>` the `<donedata>` can compute fits the event. -/
+def DoneT (id : String) (dd : Option (Harel.Core.DoneData (TDm lang))) : Prop :=
+  PayloadTyped Γ ("done.state." ++ id) .undefined ∧
+    ∀ d, (match dd with | none => d = none | some x => PayT Γ [] x.params x.content d) →
+      PayloadTyped Γ ("done.state." ++ id) (dataValue d)
+
+theorem pres_evalDone (dd : Option (Harel.Core.DoneData (TDm lang))) :
+    Pres Γ (evalDone ctx dd)
+      (fun d => match dd with | none => d = none | some x => PayT Γ [] x.params x.content d) := by
+  cases dd with
+  | none => exact pres_pure Γ _ _ rfl
+  | some x => exact pres_evalPayload Γ ctx [] x.params x.content
+
+theorem holds_runDone (hP : Plat Γ lang) (id : String)
+    (dd : Option (Harel.Core.DoneData (TDm lang))) (hd : DoneT Γ id dd) :
+    HoldsD Γ (runDone ctx id dd) := by
+  intro st hs
+  unfold runDone
+  obtain ⟨h1, h2⟩ := pres_evalDone Γ ctx dd st hs
+  rcases hr : Harel.Core.EM.run (evalDone ctx dd) st with ⟨r, st'⟩
+  rw [hr] at h1 h2
+  dsimp only
+  cases r with
+  | error e =>
+    exact holds_enqueue Γ (holds_raiseError Γ hP h1 e) hd.1
+  | ok v => exact holds_enqueue Γ h1 (hd.2 v (by cases dd <;> exact h2 v rfl))
 
 end eval
 
