@@ -1,5 +1,5 @@
 import VertepLean.Oracle
-import VertepLean.Theorems
+import VertepLean.Harel.Theorems
 
 /-!
 # `vt certify`
@@ -48,11 +48,11 @@ def leanRdfRevision : String := "b407b97424150fec25a1ade514c71ea7abc61b42"
 def leanToolchain : String := "leanprover/lean4:v" ++ Lean.versionString
 
 /-- The theorems a certificate relies on: the decision procedure is correct, the decoded chart's
-projection is in the graph, and the M0 step theorems that hold for every well-formed chart. -/
+projection is in the graph, and the step theorems that hold, through hareL4, for the translation of a chart. -/
 def theorems : List String :=
   [ "Vertep.checkWF_iff", "Vertep.violations_eq_nil_iff", "Vertep.Rdf.fromRDF_sound",
-    "Vertep.step_deterministic", "Vertep.transition_selection",
-    "Vertep.step_requests_declared" ]
+    "Vertep.Bridge.step_deterministic", "Vertep.Bridge.transition_selection",
+    "Vertep.Bridge.requests_declared" ]
 
 def certTerm (s : String) : String := "\"" ++ Rdf.escapeLiteral s ++ "\""
 

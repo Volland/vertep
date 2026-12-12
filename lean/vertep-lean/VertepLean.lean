@@ -90,3 +90,4 @@ import VertepLean.TypedStep.Theorem
 import VertepLean.RuleCert
 import VertepLean.Harel.Bridge
 import VertepLean.Harel.WfMain
+import VertepLean.Harel.Theorems

@@ -236,7 +236,7 @@ vt certify light.scxml
 <urn:vertep:chart:sha256:d0c0f4f1...c278f4> <https://w3id.org/vertep/vt#certifiedBy> <urn:vertep:cert:sha256:6708fdf7...bb1603b> .
 <urn:vertep:cert:sha256:6708fdf7...bb1603b> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/vertep/vt#Certificate> .
 <urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#theorem> "Vertep.checkWF_iff" .
-<urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#theorem> "Vertep.step_deterministic" .
+<urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#theorem> "Vertep.Bridge.step_deterministic" .
 ...
 <urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#leanToolchain> "leanprover/lean4:v4.36.0" .
 <urn:vertep:cert:sha256:6708fdf7...bb1603b> <https://w3id.org/vertep/vt#checkerHash> "sha256:cf351f3f...d48d90c" .

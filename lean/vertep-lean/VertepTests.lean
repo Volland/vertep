@@ -4,6 +4,7 @@ import VertepTests.Axioms
 import VertepTests.WellFormed
 import VertepTests.Step
 import VertepTests.Theorems
+import VertepTests.HarelTheorems
 import VertepTests.Rdf
 import VertepTests.Journal
 import VertepTests.Agent

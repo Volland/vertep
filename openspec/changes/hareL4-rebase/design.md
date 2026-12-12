@@ -83,3 +83,8 @@ Stage 2 so far: `VertepLean.Harel.Bridge` translates charts, and `vertep-oracle`
 ### Done (task 3.1, oracle part)
 
 `vertep-oracle` has one path: the chart is decoded from RDF, bridged, and replayed by hareL4's `replayRecords`. Its own replay, trace and record JSON are deleted, `VertepLean.Json` keeps only the value helpers `Types.Oracle` reads, and neither imports `Step`. `VT_LEAN_VIA_HAREL` and `--via-harel` are gone, so the harness always compares Rust with hareL4: the timeout is 90 s, generated charts drop host-loaded `<invoke src>`, and the IRP run is held to `harel-baseline.tsv`. `Theorems` and `Certify` still use vertep's `Step`; they are the rest of 3.1.
+
+### Done (task 3.1b)
+
+`VertepLean/Harel/Theorems.lean` restates step and start determinism, transition selection (enabled, conflict-free, optimal) and declared `<data>` requests on the translated chart, each as hareL4's theorem under `c.toWFChart = .ok w`. `Certify` lists these names in its certificates and no longer imports `Theorems`. The old `Theorems` stays because `Config` and `TypedStep` still use it; stage 5 deletes it. Known gap: `Certify` decides vertep's `WellFormed`, which lacks the R8 rules, so a certificate does not yet imply `toWFChart_ok`; stage 4 adds them to `WellFormed`.
+
