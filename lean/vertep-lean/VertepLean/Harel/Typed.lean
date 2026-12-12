@@ -1056,6 +1056,17 @@ theorem preserves_typing (h : ChartTy Γ c) :
       rw [hr] at h1
       exact holds_raiseError Γ h.plat h1 e
 
+/-- **Typed events of a macrostep.** From a snapshot whose tape and queued events are typed, a
+macrostep on a typed event leaves a typed tape and queue, and emits only typed `send` and
+`forward` effects. -/
+theorem typed_macrostep (h : ChartTy Γ c) {s s' : Snapshot (TDm lang) c.n}
+    {e : Harel.Core.Event TVal} {effs : List (Harel.Core.Effect TVal)}
+    (hs : TapeOk Γ s.store) (hq : ∀ x ∈ s.internal, EvTyped Γ x) (he : EvTyped Γ e)
+    (hm : Spec.Macrostep variant c s e s' effs) :
+    TapeOk Γ s'.store ∧ (∀ x ∈ s'.internal, EvTyped Γ x) ∧ ∀ x ∈ effs, EffTyped Γ x := by
+  obtain ⟨k, hk⟩ := hm
+  exact Spec.macrostep_preserves (preserves_typing Γ h) ⟨hs, hq, fun x hx => by cases hx⟩ he hk
+
 end preserves
 
 end Vertep.Bridge

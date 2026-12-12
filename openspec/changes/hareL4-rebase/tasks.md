@@ -19,6 +19,9 @@
 - [x] 3.1b `Theorems` and `Certify` on hareL4's `Interp` and `Spec` (`Harel/Theorems.lean`; the old `Theorems` stays until 3.2 and 3.3 stop using it, and goes in stage 5)
 - [x] 3.2 `Config`: nothing in it was vertep-specific, so it is deleted; `Harel/Legal.lean` restates the theorem from hareL4's `Spec.start_legal` and `Spec.macrostep_legal`
 - [ ] 3.3 `TypedStep` on `Harel.Core.Invariant`; fill `TypedStepSoundness`
+  - [x] 3.3a the typing invariant of a macrostep (`Harel/Typed.lean`): typed tape, queue and effects; every `Preserves` obligation proved from `ChartTy` (`preserves_typing`), and `typed_macrostep`
+  - [ ] 3.3b `ChartTy` from the chart checker's facts over `Vertep.Chart` (`BlockOk` to `ActsOk`, `<donedata>`, `done.state`, platform errors)
+  - [ ] 3.3c a start-up version (hareL4 has no `start_preserves`; it needs a small addition and release), then the typed requests and datamodel, and `TypedStepSoundness` itself
 
 ## 4. RDF
 
