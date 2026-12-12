@@ -987,4 +987,75 @@ theorem holds_runDone (hP : Plat Γ lang) (id : String)
 
 end eval
 
+/-! ## The macrostep obligations -/
+
+section preserves
+
+open Harel.Core
+
+/-- What the translated chart must satisfy for its macrosteps to keep events typed: every block
+and transition body emits typed events, `done.state.<id>` events fit their `<donedata>`, and the
+platform's own events are typed. -/
+structure ChartTy (Γ : ChartTyping) (c : WFChart (TDm lang)) : Prop where
+  plat : Plat Γ lang
+  blocks : ∀ (s : Fin c.n), ∀ b ∈ c.blocks s, ActsOk Γ b
+  body : ∀ (s : Fin c.n) (tr : Harel.Core.Transition (TDm lang)),
+    tr ∈ (c.state s).transitions → ActsOk Γ tr.body
+  done : ∀ (s p : Fin c.n), c.parent s = some p → DoneT Γ (c.state p).id (c.state s).donedata
+  doneParallel : ∀ a : Fin c.n, PayloadTyped Γ ("done.state." ++ (c.state a).id) .undefined
+
+variable {c : WFChart (TDm lang)}
+
+theorem typing_holds_iff (ev : Option String) (st : ExState (TDm lang)) :
+    st.Holds (Typing (lang := lang) Γ) ev ↔ Holds Γ st := Iff.rfl
+
+/-- **The typing invariant is preserved by the obligations of a macrostep.** -/
+theorem preserves_typing (h : ChartTy Γ c) :
+    Preserves c (Typing (lang := lang) Γ) (EvTyped Γ) where
+  forward := fun ev σ q f i e hI he => typing_forward Γ ev σ q f i e hI he
+  uninvoke := fun ev σ q f i hI => typing_uninvoke Γ ev σ q f i hI
+  raiseDone := fun ev σ q f a hI =>
+    typing_raiseDone Γ (fun a => (c.state a).id) h.doneParallel ev σ q f a hI
+  block := fun ev ctx s b st hb hs =>
+    execActs_holds Γ ctx h.plat b (h.blocks s b hb) st hs
+  body := fun ev ctx s tr st htr _ hs =>
+    execActs_holds Γ ctx h.plat tr.body (h.body s tr htr) st hs
+  cond := fun ev ctx s tr g st _ _ _ hs => by
+    have hsu := suffix_evalCond (lang := lang) st.store ctx g
+    obtain ⟨hs1, hs2, hs3⟩ := hs
+    split
+    · rename_i e s' hr
+      rw [hr] at hsu
+      exact holds_raiseError Γ h.plat (st := { st with store := s' })
+        ⟨tapeOk_of_suffix Γ hsu hs1, hs2, hs3⟩ e
+    · rename_i b s' hr
+      rw [hr] at hsu
+      exact ⟨tapeOk_of_suffix Γ hsu hs1, hs2, hs3⟩
+  declare := fun ev ctx s d st _ hs => holds_runDeclare Γ ctx h.plat d st hs
+  done := fun ev ctx s p st hp hs =>
+    holds_runDone Γ ctx h.plat (c.state p).id (c.state s).donedata (h.done s p hp) st hs
+  invoke := fun ev ctx s k inv st _ hs => by
+    obtain ⟨h1, -⟩ := pres_evalInvoke Γ ctx inv (c.state s).id st hs
+    split
+    · rename_i id type src data content st' hr
+      rw [hr] at h1
+      exact holds_emit Γ h1 trivial
+    · rename_i e st' hr
+      rw [hr] at h1
+      exact holds_raiseError Γ h.plat h1 e
+  weaken := fun ev σ q f hI => typing_weaken Γ ev σ q f hI
+  bind := fun ev σ q f e hI _ => typing_bind Γ ev σ q f e hI
+  pop := fun ev σ e q f hI => typing_pop Γ ev σ e q f hI
+  finish := fun ev ctx s st hs dd _ => by
+    obtain ⟨h1, -⟩ := pres_evalDone Γ ctx (some dd) st hs
+    split
+    · rename_i v st' hr
+      rw [hr] at h1
+      exact h1
+    · rename_i e st' hr
+      rw [hr] at h1
+      exact holds_raiseError Γ h.plat h1 e
+
+end preserves
+
 end Vertep.Bridge
