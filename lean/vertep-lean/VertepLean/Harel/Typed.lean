@@ -62,6 +62,7 @@ def EntryTyped (e : Harel.Tape.Entry) : Prop :=
   match e.req, e.ans with
   | .expr x, .value v => ValTyped Γ (Γ.expr x) (tvalToValue v)
   | .content t, .value v => ValTyped Γ (Γ.content t) (tvalToValue v)
+  | .read x, .value v => ValTyped Γ (Γ.expr x) (tvalToValue v)
   | _, _ => True
 
 /-- The entries left on the tape are typed. -/
@@ -167,5 +168,115 @@ theorem typing_raiseDone {n : Nat} (ids : Fin n → String)
   · exact h2 x hx
   · obtain rfl := List.mem_singleton.mp hx
     exact hd a
+
+/-! ## What an answer from the tape is -/
+
+/-- The value `op` returns, when it returns one, is the answer of a matching entry. -/
+theorem op_ok {α : Type} (σ : Harel.Tape.Store) (r : Harel.Tape.Req)
+    (f : Harel.Tape.Ans → Option α) (x : α) (h : (Harel.Tape.op σ r f).1 = .ok x) :
+    ∃ e ∈ σ.tape, e.req.answers r = true ∧ f e.ans = some x := by
+  obtain ⟨tape, pos, fault⟩ := σ
+  cases fault with
+  | some _ => simp [Harel.Tape.op] at h
+  | none =>
+    cases tape with
+    | nil => simp [Harel.Tape.op, Harel.Tape.Store.latch] at h
+    | cons e rest =>
+      simp only [Harel.Tape.op] at h
+      split at h
+      · rename_i hans
+        refine ⟨e, List.mem_cons_self .., hans, ?_⟩
+        split at h
+        · simp at h
+        · rename_i a ha
+          split at h
+          · rename_i y hy
+            simp at h
+            subst h
+            exact hy
+          · simp at h
+      · simp at h
+
+theorem req_beq_expr {r : Harel.Tape.Req} {x : String} (h : (r == .expr x) = true) :
+    r = .expr x := by
+  cases r <;> first | (exfalso; revert h; intro h; exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h)) | skip
+  rename_i y
+  have : (y == x) = true := h
+  rw [beq_iff_eq.mp this]
+
+theorem req_beq_content {r : Harel.Tape.Req} {x : String} (h : (r == .content x) = true) :
+    r = .content x := by
+  cases r <;> first | (exfalso; revert h; intro h; exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h)) | skip
+  rename_i y
+  have : (y == x) = true := h
+  rw [beq_iff_eq.mp this]
+
+theorem req_beq_read {r : Harel.Tape.Req} {x : String} (h : (r == .read x) = true) :
+    r = .read x := by
+  cases r <;> first | (exfalso; revert h; intro h; exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h)) | skip
+  rename_i y
+  have : (y == x) = true := h
+  rw [beq_iff_eq.mp this]
+
+theorem answers_expr {e : Harel.Tape.Entry} {x : String}
+    (h : e.req.answers (.expr x) = true) : e.req = .expr x := by
+  unfold Harel.Tape.Req.answers at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact req_beq_expr h
+  · exfalso; revert h; cases e.req <;> first | (intro h; exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h)) | (rename_i i v; cases v <;> intro h <;> exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h))
+
+theorem answers_content {e : Harel.Tape.Entry} {x : String}
+    (h : e.req.answers (.content x) = true) : e.req = .content x := by
+  unfold Harel.Tape.Req.answers at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact req_beq_content h
+  · exfalso; revert h; cases e.req <;> first | (intro h; exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h)) | (rename_i i v; cases v <;> intro h <;> exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h))
+
+theorem answers_read {e : Harel.Tape.Entry} {x : String}
+    (h : e.req.answers (.read x) = true) : e.req = .read x ∨ ∃ y, e.req = .expr y ∧ y = x := by
+  unfold Harel.Tape.Req.answers at h
+  rcases Bool.or_eq_true_iff.mp h with h | h
+  · exact .inl (req_beq_read h)
+  · right
+    revert h
+    cases hq : e.req <;> first | (intro h; exfalso; exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h)) | (rename_i i v; cases v <;> intro h <;> exfalso <;> exact Bool.noConfusion (Eq.trans (Eq.symm (by rfl)) h)) | skip
+    rename_i y
+    intro h
+    exact ⟨y, rfl, beq_iff_eq.mp h⟩
+
+theorem valAns_value {a : Harel.Tape.Ans} {v : TVal} (h : Harel.Tape.valAns a = some v) :
+    a = .value v := by
+  cases a <;> simp_all [Harel.Tape.valAns]
+
+theorem evalExpr_typed (x : String) (σ : Harel.Tape.Store) (ctx : Ctx) (v : TVal)
+    (ho : TapeOk Γ σ) (h : ((Harel.Tape.Tape lang).evalExpr σ ctx x).1 = .ok v) :
+    ValTyped Γ (Γ.expr x) (tvalToValue v) := by
+  obtain ⟨e, he, hans, hf⟩ := op_ok σ _ _ v h
+  have ht := ho e he
+  have h1 := answers_expr hans
+  have h2 := valAns_value hf
+  unfold EntryTyped at ht
+  rw [h1, h2] at ht
+  exact ht
+
+theorem evalContent_typed (t : String) (σ : Harel.Tape.Store) (v : TVal)
+    (ho : TapeOk Γ σ) (h : ((Harel.Tape.Tape lang).evalContent σ t).1 = .ok v) :
+    ValTyped Γ (Γ.content t) (tvalToValue v) := by
+  obtain ⟨e, he, hans, hf⟩ := op_ok σ _ _ v h
+  have ht := ho e he
+  have h1 := answers_content hans
+  have h2 := valAns_value hf
+  unfold EntryTyped at ht
+  rw [h1, h2] at ht
+  exact ht
+
+theorem read_typed (x : String) (σ : Harel.Tape.Store) (ctx : Ctx) (v : TVal)
+    (ho : TapeOk Γ σ) (h : ((Harel.Tape.Tape lang).read σ ctx x).1 = .ok v) :
+    ValTyped Γ (Γ.expr x) (tvalToValue v) := by
+  obtain ⟨e, he, hans, hf⟩ := op_ok σ _ _ v h
+  have ht := ho e he
+  have h2 := valAns_value hf
+  unfold EntryTyped at ht
+  rcases answers_read hans with h1 | ⟨y, h1, rfl⟩ <;> rw [h1, h2] at ht <;> exact ht
 
 end Vertep.Bridge
