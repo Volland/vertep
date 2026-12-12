@@ -645,6 +645,64 @@ theorem pres_sendRest (hP : Plat Γ lang) (s : Harel.Core.Send (TDm lang)) (sid 
       simp only [pure_bind]
       exact pres_sendTail Γ ctx hP s sid exposed hS ev hev target type d
 
+theorem run_tryCatch {α : Type} (m : Harel.Core.EM (TDm lang) α)
+    (h : DmError → Harel.Core.EM (TDm lang) α) (st : ExState (TDm lang)) :
+    Harel.Core.EM.run (tryCatch m h) st =
+      match Harel.Core.EM.run m st with
+      | (.ok a, st') => (.ok a, st')
+      | (.error e, st') => Harel.Core.EM.run (h e) st' := by
+  unfold Harel.Core.EM.run
+  show (ExceptT.tryCatch m h).run st = _
+  unfold ExceptT.tryCatch ExceptT.run
+  simp only [ExceptT.mk]
+  simp only [bind, StateT.bind]
+  rcases hm : m st with ⟨r, s'⟩
+  cases r <;> rfl
+
+theorem pres_tryCatch {α : Type} {m : Harel.Core.EM (TDm lang) α} {Q : α → Prop}
+    {h : DmError → Harel.Core.EM (TDm lang) α} (hm : Pres Γ m Q) (hh : ∀ e, Pres Γ (h e) Q) :
+    Pres Γ (tryCatch m h : Harel.Core.EM (TDm lang) α) Q := by
+  intro st hs
+  rw [run_tryCatch]
+  obtain ⟨h1, h2⟩ := hm st hs
+  rcases hr : Harel.Core.EM.run m st with ⟨r, st'⟩
+  rw [hr] at h1 h2
+  cases r with
+  | ok a => exact ⟨h1, fun b hb => by cases hb; exact h2 a rfl⟩
+  | error e => exact hh e st' h1
+
+theorem pres_freshSendId : Pres Γ (freshSendId : Harel.Core.EM (TDm lang) String)
+    (fun _ => True) := by
+  unfold freshSendId
+  refine pres_bind Γ (Q := fun _ => True) (pres_getEx Γ) fun st _ => ?_
+  refine pres_bind Γ (Q := fun _ => True) (pres_modifyEx Γ _ fun st hst => hst) fun _ _ => ?_
+  exact pres_pure Γ _ _ trivial
+
+theorem pres_evalSend (hP : Plat Γ lang) (s : Harel.Core.Send (TDm lang)) (hS : SendT Γ s) :
+    Pres Γ (evalSend ctx s) (fun _ => True) := by
+  have hT : ∀ sid exposed, Pres Γ (tryCatch (sendRest ctx s sid exposed)
+      fun e => throw { e with sendid := some sid } : Harel.Core.EM (TDm lang) Unit) (fun _ => True) :=
+    fun sid exposed => pres_tryCatch Γ (pres_sendRest Γ ctx hP s sid exposed hS)
+      fun e => pres_throw Γ _ _
+  unfold evalSend
+  dsimp only
+  cases s.id with
+  | lit i =>
+    simp only [pure_bind]
+    exact hT i true
+  | none =>
+    refine pres_bind Γ (Q := fun _ => True) (pres_freshSendId Γ) fun i _ => ?_
+    simp only [pure_bind]
+    exact hT i false
+  | loc l =>
+    refine pres_bind Γ (Q := fun _ => True) (pres_freshSendId Γ) fun i _ => ?_
+    refine pres_bind Γ (Q := fun _ => True) ?_ fun _ _ => ?_
+    · exact pres_tryCatch Γ
+        (pres_dm Γ _ _ (fun s => suffix_assign s ctx l _) (fun _ _ _ _ => trivial))
+        fun e => pres_throw Γ _ _
+    · simp only [pure_bind]
+      exact hT i true
+
 end eval
 
 end Vertep.Bridge
