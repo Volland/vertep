@@ -502,7 +502,8 @@ def PayT (names : List String) (ps : List (Harel.Core.Param (TDm lang)))
   | some ct => ∃ v, d = some v ∧ ContentVal Γ ct v
   | none =>
     (names.isEmpty = true ∧ ps.isEmpty = true ∧ d = none) ∨
-      ∃ nl pv, All2 (fun l (kv : String × TVal) => kv.1 = l ∧ ValTyped Γ (Γ.expr l) (tvalToValue kv.2))
+      ¬(names.isEmpty = true ∧ ps.isEmpty = true) ∧
+        ∃ nl pv, All2 (fun l (kv : String × TVal) => kv.1 = l ∧ ValTyped Γ (Γ.expr l) (tvalToValue kv.2))
           names nl ∧ All2 (ParamVal Γ) ps pv ∧ d = some (.obj (nl ++ pv))
 
 theorem pres_evalPayload (names : List String) (ps : List (Harel.Core.Param (TDm lang)))
@@ -530,7 +531,7 @@ theorem pres_evalPayload (names : List String) (ps : List (Harel.Core.Param (TDm
         exact pres_pure Γ _ _ ⟨rfl, hv⟩
       · intro nl hnl
         refine pres_bind Γ (pres_mapM Γ _ (ParamVal Γ) (pres_evalParam Γ ctx) ps) fun pv hpv => ?_
-        exact pres_pure Γ _ _ (Or.inr ⟨nl, pv, hnl, hpv, rfl⟩)
+        exact pres_pure Γ _ _ (Or.inr ⟨fun hh => h (by simp only [Bool.and_eq_true]; exact hh), nl, pv, hnl, hpv, rfl⟩)
 
 theorem pres_modifyEx (f : ExState (TDm lang) → ExState (TDm lang))
     (hf : ∀ st, Holds Γ st → Holds Γ (f st)) :
