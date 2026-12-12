@@ -11,9 +11,26 @@ use vertep_conformance::differential::{
     Certification, MUTATIONS, certify, sample_validation_charts,
 };
 use vertep_core::ir::Chart;
-use vertep_core::validate::validate;
+use vertep_core::validate::{Violation, ViolationKind, validate};
 
 const REQUIRED: bool = cfg!(feature = "differential");
+
+/// Whether every violation is one of hareL4's extra rules (change `hareL4-rebase`, R8). vertep-lean's
+/// own `WellFormed` does not have them: stage 5 replaces it with hareL4's, so until then Rust
+/// may reject a chart that `vt-certify` certifies, but only on these rules.
+fn only_harel_rules(vs: &[Violation]) -> bool {
+    vs.iter().all(|v| {
+        matches!(
+            v.kind,
+            ViolationKind::InvalidName { .. }
+                | ViolationKind::EmptyEventName
+                | ViolationKind::HistoryDefaultMissing
+                | ViolationKind::EmptyIf
+                | ViolationKind::IllegalHistoryTarget { .. }
+                | ViolationKind::IllegalExtension { .. }
+        )
+    })
+}
 
 /// Compare the verdicts on `n` sampled charts; returns the disagreements and the rejections
 /// `vt-certify` gave as "not a chart projection" (exit 2). A dangling reference (an unknown
@@ -48,6 +65,7 @@ fn disagreements(tools: &LeanTools, n: usize) -> (Vec<String>, Vec<String>) {
                         let agree = match (&rust, &lean) {
                             (Ok(()), Certification::Certified) => true,
                             (Err(_), Certification::NotWellFormed(_)) => true,
+                            (Err(vs), Certification::Certified) if only_harel_rules(vs) => true,
                             (Err(_), Certification::NotAProjection(m)) => {
                                 undecodable.push(format!("{what}: {m}"));
                                 true

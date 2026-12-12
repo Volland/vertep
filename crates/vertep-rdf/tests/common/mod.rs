@@ -231,6 +231,7 @@ pub fn kitchen_sink() -> Chart {
     p.transitions.push(transition(&["t"], &["p.b", "p.a"]));
     let mut shallow = State::new("ph", StateElement::History(HistoryType::Shallow));
     shallow.id_generated = true;
+    shallow.transitions.push(transition(&[], &["p.a"]));
     p.children.push(shallow);
 
     // done: final with donedata.

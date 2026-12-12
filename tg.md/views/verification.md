@@ -420,7 +420,7 @@ The checker (`VT_CERTIFY`, or `vt-certify` on `PATH`, built by `lake build` in `
     vt:theorem "Vertep.checkWF_iff", "Vertep.violations_eq_nil_iff", "Vertep.Rdf.fromRDF_sound",
                "Vertep.step_deterministic", "Vertep.transition_selection",
                "Vertep.step_requests_declared" ;
-    vt:leanToolchain "leanprover/lean4:v4.35.0" ;
+    vt:leanToolchain "leanprover/lean4:v4.36.0" ;
     vt:leanRdfRevision "b407b97424150fec25a1ade514c71ea7abc61b42" ;
     vt:checkerHash "sha256:..." .
 ```

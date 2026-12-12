@@ -1,0 +1,6 @@
+# IRP variants whose replay through hareL4 (change hareL4-rebase, task 2.3)
+# differs from the Rust core, with the reason. differential_irp_suite_on_lean requires the set of
+# divergences to be exactly this list, so a fix removes its line.
+# test	datamodel	category	reason
+# (none: since hareL4 0.1.6 every variant agrees; the 12 listed at task 2.3 were host-loaded
+# <invoke src> and error.communication.)

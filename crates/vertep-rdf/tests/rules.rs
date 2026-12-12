@@ -263,9 +263,6 @@ fn legal_variants_accepted_by_both_validators() {
         ("targets in two regions", |c| {
             state(c, &[0]).transitions[0].targets = vec!["p.b.1".into(), "p.a".into()];
         }),
-        ("history defaulting to its parent's initial", |c| {
-            state(c, &[1, 2]).transitions.clear();
-        }),
         ("data from src with resolved content", |c| {
             c.data[2].content = Some("{}".into());
         }),

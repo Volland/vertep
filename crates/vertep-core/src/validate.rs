@@ -8,7 +8,10 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use crate::ir::{Block, Chart, Exec, ExecKind, Param, Span, State, StateElement, StateKind};
+use crate::ir::{
+    Block, Chart, Exec, ExecKind, Extension, ExtensionValue, Param, SCXML_NS, Span, State,
+    StateElement, StateKind,
+};
 
 /// Where a resolved default entry came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,7 +169,10 @@ pub enum ViolationKind {
     HistoryTransitionCount,
     /// A history default transition with an event or a condition, or without a target.
     IllegalHistoryTransition,
-    /// A history default transition target outside the history's parent.
+    /// An `<if>` without a branch (hareL4's rule: an `<if>` has its condition).
+    EmptyIf,
+    /// A history default transition target that is a history state, outside the history's
+    /// parent, or for a shallow history not one of its siblings (R8, hareL4's rule).
     IllegalHistoryTarget {
         /// The offending target.
         target: String,
@@ -200,6 +206,24 @@ pub enum ViolationKind {
     HistoryDefaultCycle {
         /// The history state on the cycle.
         history: String,
+    },
+    /// A state or data identifier that is not an XML `NCName` (hareL4's rule, change
+    /// `hareL4-rebase` R8).
+    InvalidName {
+        /// The identifier.
+        id: String,
+    },
+    /// An empty event descriptor on a transition, or an empty `<raise event>`.
+    EmptyEventName,
+    /// A history state without its default transition.
+    HistoryDefaultMissing,
+    /// An extension whose namespace is not foreign (empty, SCXML or hareL4's), whose local
+    /// name is not an `NCName`, or whose value holds characters XML does not allow.
+    IllegalExtension {
+        /// The namespace of the extension.
+        ns: String,
+        /// Its local name.
+        local: String,
     },
     /// Two data items share an identifier.
     DuplicateDataId {
@@ -268,9 +292,10 @@ impl core::fmt::Display for ViolationKind {
             ViolationKind::IllegalHistoryTarget { target } => {
                 write!(
                     f,
-                    "history default target `{target}` is outside the history's parent"
+                    "history default target `{target}` must be a non-history state under the history's parent (a sibling, for a shallow history)"
                 )
             }
+            ViolationKind::EmptyIf => f.write_str("an <if> without a branch"),
             ViolationKind::HistoryAtRoot => f.write_str("a history state at the root"),
             ViolationKind::HistoryContent => {
                 f.write_str("a history state with content other than its default transition")
@@ -295,6 +320,17 @@ impl core::fmt::Display for ViolationKind {
                     "the default entry of history `{history}` never reaches a state"
                 )
             }
+            ViolationKind::InvalidName { id } => {
+                write!(f, "`{id}` is not an XML name (NCName)")
+            }
+            ViolationKind::EmptyEventName => f.write_str("empty event name"),
+            ViolationKind::HistoryDefaultMissing => {
+                f.write_str("a history state needs exactly one default transition")
+            }
+            ViolationKind::IllegalExtension { ns, local } => write!(
+                f,
+                "extension `{{{ns}}}{local}` is not a well-formed foreign extension"
+            ),
             ViolationKind::DuplicateDataId { id } => write!(f, "duplicate data id `{id}`"),
             ViolationKind::ConflictingAttributes {
                 element,
@@ -410,6 +446,13 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
             );
             continue;
         }
+        if !is_ncname(&s.id) {
+            push(
+                ViolationKind::InvalidName { id: s.id.clone() },
+                NodeRef::State { id: s.id.clone() },
+                s.span,
+            );
+        }
         let n = seen.entry(s.id.as_str()).or_insert(0);
         *n += 1;
         if *n == 2 {
@@ -420,6 +463,8 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
             );
         }
     }
+
+    check_extensions(&chart.extensions, NodeRef::Root, chart.span, &mut push);
 
     // Root initial.
     for t in &chart.initial {
@@ -451,6 +496,19 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
         .iter()
         .chain(flat.states.iter().flat_map(|s| s.data.iter()));
     for d in all_data {
+        if !is_ncname(&d.id) {
+            push(
+                ViolationKind::InvalidName { id: d.id.clone() },
+                NodeRef::Data { id: d.id.clone() },
+                d.span,
+            );
+        }
+        check_extensions(
+            &d.extensions,
+            NodeRef::Data { id: d.id.clone() },
+            d.span,
+            &mut push,
+        );
         let n = data_seen.entry(d.id.as_str()).or_insert(0);
         *n += 1;
         if *n == 2 {
@@ -478,6 +536,7 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
     for (i, s) in flat.states.iter().enumerate() {
         let sid = || NodeRef::State { id: s.id.clone() };
         let kind = s.kind();
+        check_extensions(&s.extensions, sid(), s.span, &mut push);
 
         // Initial attribute and element.
         let has_initial = !s.initial.is_empty() || s.initial_element.is_some();
@@ -537,6 +596,8 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
                 }
             }
             check_target_set(&flat, &tr.targets, init_node(), init.span, &mut push);
+            check_extensions(&init.extensions, init_node(), init.span, &mut push);
+            check_extensions(&tr.extensions, init_node(), init.span, &mut push);
             check_block(&tr.body, &s.id, &mut push);
         }
 
@@ -558,6 +619,10 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
                 }
             }
             check_target_set(&flat, &t.targets, tnode(), t.span, &mut push);
+            if t.events.iter().any(String::is_empty) {
+                push(ViolationKind::EmptyEventName, tnode(), t.span);
+            }
+            check_extensions(&t.extensions, tnode(), t.span, &mut push);
             check_block(&t.body, &s.id, &mut push);
         }
 
@@ -566,6 +631,9 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
             StateKind::History(_) => {
                 if s.transitions.len() > 1 {
                     push(ViolationKind::HistoryTransitionCount, sid(), s.span);
+                }
+                if s.transitions.is_empty() {
+                    push(ViolationKind::HistoryDefaultMissing, sid(), s.span);
                 }
                 if let Some(t) = s.transitions.first() {
                     if !t.events.is_empty() || t.cond.is_some() || t.targets.is_empty() {
@@ -581,7 +649,7 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
                     if let Some(p) = flat.parent[i] {
                         for target in &t.targets {
                             if let Some(&ti) = flat.by_id.get(target.as_str())
-                                && !flat.is_descendant(ti, p)
+                                && !history_target_ok(&flat, kind, i, p, ti)
                             {
                                 push(
                                     ViolationKind::IllegalHistoryTarget {
@@ -696,6 +764,7 @@ pub fn validate(chart: &Chart) -> Result<(), Vec<Violation>> {
                     push(conflict("invoke", attrs), inode(), inv.span);
                 }
             }
+            check_extensions(&inv.extensions, inode(), inv.span, &mut push);
             check_params(&inv.params, &s.id, &mut push);
             check_block(&inv.finalize, &s.id, &mut push);
         }
@@ -835,6 +904,87 @@ fn check_params(
     }
 }
 
+/// XML 1.0 `NameStartChar` without `:` (an `NCName` start character).
+// @tg: implements:: [[openspec:chart-model#hareL4 Well-Formedness Rules]]
+fn is_name_start(c: char) -> bool {
+    let n = c as u32;
+    c.is_ascii_alphabetic()
+        || c == '_'
+        || (0xC0..=0xD6).contains(&n)
+        || (0xD8..=0xF6).contains(&n)
+        || (0xF8..=0x2FF).contains(&n)
+        || (0x370..=0x37D).contains(&n)
+        || (0x37F..=0x1FFF).contains(&n)
+        || (0x200C..=0x200D).contains(&n)
+        || (0x2070..=0x218F).contains(&n)
+        || (0x2C00..=0x2FEF).contains(&n)
+        || (0x3001..=0xD7FF).contains(&n)
+        || (0xF900..=0xFDCF).contains(&n)
+        || (0xFDF0..=0xFFFD).contains(&n)
+        || (0x10000..=0xEFFFF).contains(&n)
+}
+
+/// XML 1.0 `NameChar` without `:`.
+fn is_name_char(c: char) -> bool {
+    let n = c as u32;
+    is_name_start(c)
+        || c.is_ascii_digit()
+        || c == '-'
+        || c == '.'
+        || n == 0xB7
+        || (0x300..=0x36F).contains(&n)
+        || (0x203F..=0x2040).contains(&n)
+}
+
+/// Whether a string is an XML `NCName` (Namespaces in XML 1.0). The empty string is not; a
+/// missing id is reported as [`ViolationKind::MissingId`] instead.
+pub fn is_ncname(s: &str) -> bool {
+    let mut cs = s.chars();
+    cs.next().is_some_and(is_name_start) && cs.all(is_name_char)
+}
+
+/// XML 1.0 `Char`.
+fn is_xml_char(c: char) -> bool {
+    let n = c as u32;
+    matches!(n, 0x9 | 0xA | 0xD)
+        || (0x20..=0xD7FF).contains(&n)
+        || (0xE000..=0xFFFD).contains(&n)
+        || (0x10000..=0x10FFFF).contains(&n)
+}
+
+/// The namespace hareL4 reserves for `harel:variant`.
+const HAREL_NS: &str = "https://w3id.org/harel#";
+
+/// hareL4's rule for an extension: foreign namespace, `NCName` local name, XML characters.
+// @tg: implements:: [[openspec:chart-model#Foreign Extension Rule]]
+fn check_extensions(
+    xs: &[Extension],
+    node: NodeRef,
+    span: Span,
+    push: &mut impl FnMut(ViolationKind, NodeRef, Span),
+) {
+    for x in xs {
+        let text = match &x.value {
+            ExtensionValue::Attribute(v) | ExtensionValue::Element(v) => v,
+        };
+        if x.ns.is_empty()
+            || x.ns == SCXML_NS
+            || x.ns == HAREL_NS
+            || !is_ncname(&x.local)
+            || !text.chars().all(is_xml_char)
+        {
+            push(
+                ViolationKind::IllegalExtension {
+                    ns: x.ns.clone(),
+                    local: x.local.clone(),
+                },
+                node.clone(),
+                span,
+            );
+        }
+    }
+}
+
 fn check_block(block: &Block, state: &str, push: &mut impl FnMut(ViolationKind, NodeRef, Span)) {
     for e in block {
         check_exec(e, state, push);
@@ -845,7 +995,11 @@ fn check_exec(e: &Exec, state: &str, push: &mut impl FnMut(ViolationKind, NodeRe
     let node = || NodeRef::Exec {
         state: state.to_string(),
     };
+    check_extensions(&e.extensions, node(), e.span, push);
     match &e.kind {
+        ExecKind::Raise { event } if event.is_empty() => {
+            push(ViolationKind::EmptyEventName, node(), e.span);
+        }
         ExecKind::Send(s) => {
             let pairs = [
                 (
@@ -881,6 +1035,9 @@ fn check_exec(e: &Exec, state: &str, push: &mut impl FnMut(ViolationKind, NodeRe
             push(conflict("assign", "expr, content"), node(), e.span);
         }
         ExecKind::If { branches } => {
+            if branches.is_empty() {
+                push(ViolationKind::EmptyIf, node(), e.span);
+            }
             for (bi, br) in branches.iter().enumerate() {
                 let is_else = br.cond.is_none();
                 if is_else && bi + 1 != branches.len() {
@@ -903,6 +1060,19 @@ fn check_exec(e: &Exec, state: &str, push: &mut impl FnMut(ViolationKind, NodeRe
             check_block(body, state, push);
         }
         _ => {}
+    }
+}
+
+/// Whether state `ti` may be the default target of the history state `i` whose parent is `p`:
+/// not a history state, below `p`, and for a shallow history a sibling of it.
+// @tg: implements:: [[openspec:chart-model#History Default Target Rule]]
+fn history_target_ok(flat: &Flat<'_>, kind: StateKind, i: usize, p: usize, ti: usize) -> bool {
+    if matches!(flat.states[ti].kind(), StateKind::History(_)) || !flat.is_descendant(ti, p) {
+        return false;
+    }
+    match kind {
+        StateKind::History(crate::ir::HistoryType::Shallow) => flat.parent[ti] == flat.parent[i],
+        _ => true,
     }
 }
 

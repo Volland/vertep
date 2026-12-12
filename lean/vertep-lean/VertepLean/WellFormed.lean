@@ -336,14 +336,24 @@ def WellFormed (c : Chart) : Prop :=
 
 /-! ## The decision procedure -/
 
+/-- A property of the value of an option, for every value it holds. Lean 4.36 no longer finds
+this instance by itself; it is used only for `HistoryOk`. -/
+def decForallOptionEq {α : Type} (o : Option α) (P : α → Prop) [∀ a, Decidable (P a)] :
+    Decidable (∀ a, o = some a → P a) :=
+  match o with
+  | none => isTrue (by simp)
+  | some a => decidable_of_iff (P a) (by simp)
+
 instance (v : Invoke) : Decidable (InvokeOk v) := by unfold InvokeOk; infer_instance
 instance (d : Data) : Decidable (DataOk d) := by unfold DataOk; infer_instance
 instance (c : Chart) (t : Transition) : Decidable (TransitionOk c t) := by
   unfold TransitionOk; infer_instance
 instance (c : Chart) (s : State) (ts : List String) : Decidable (InitialTargetsOk c s ts) := by
   unfold InitialTargetsOk; infer_instance
-instance (c : Chart) (p : Option State) (s : State) : Decidable (HistoryOk c p s) := by
-  unfold HistoryOk; infer_instance
+instance (c : Chart) (p : Option State) (s : State) : Decidable (HistoryOk c p s) :=
+  have := decForallOptionEq (α := Transition)
+  have := decForallOptionEq (α := State)
+  by unfold HistoryOk; infer_instance
 
 instance (c : Chart) (p : Option State) (s : State) : Decidable (StateOk c p s) := by
   unfold StateOk

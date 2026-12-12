@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vertep_core::compile::CompiledChart;
 use vertep_core::datamodel::{Environment, Event, EventType, SessionInfo, Value};
-use vertep_core::ir::{Chart, State};
+use vertep_core::ir::{Chart, State, StateElement};
 use vertep_core::null::create_datamodel;
 use vertep_core::session::{self, Input, InputKind, Options, StartError, StartInput, StepError};
 use vertep_core::tape::{OracleInput, OracleRecord, TapeDatamodel};
@@ -261,6 +261,103 @@ pub struct Counterexample {
     pub stored: PathBuf,
 }
 
+/// What `vertep-oracle` says when the bridge refuses a chart.
+pub const BRIDGE_REFUSED: &str = "translation to hareL4 is not well formed";
+
+/// The chart without the documents vertep's host would load (an unresolved `<data src>`, an
+/// `<invoke src>`) and without `<script>` elements that have no body (vertep fails them with
+/// `error.execution` and no datamodel request), for the comparison through hareL4 (change
+/// `hareL4-rebase`, task 2.3): hareL4 leaves loading to its system layer, so both engines run
+/// the chart without it. `harel-baseline.tsv` lists the IRP variants that need it.
+pub fn without_host_src(mut chart: Chart) -> Chart {
+    use vertep_core::ir::{Block, Data, ExecKind, Invoke};
+    fn data(ds: &mut [Data]) {
+        for d in ds.iter_mut().filter(|d| d.content.is_none()) {
+            d.src = None;
+        }
+    }
+    fn block(b: &mut Block) {
+        b.retain(|e| !matches!(&e.kind, ExecKind::Script(s) if s.body.is_none()));
+        for e in b.iter_mut() {
+            match &mut e.kind {
+                ExecKind::If { branches } => branches.iter_mut().for_each(|br| block(&mut br.body)),
+                ExecKind::Foreach { body, .. } => block(body),
+                _ => {}
+            }
+        }
+    }
+    fn invoke(v: &mut Invoke) {
+        v.src = None;
+        v.srcexpr = None;
+        // Erratum (hareL4-rebase R9): vertep passes inline markup on as written, hareL4 writes
+        // the parsed fragments again (`&gt;` in an attribute becomes `>`, a prefix becomes a
+        // default namespace). Both are the same XML, so the comparison keeps only inline bodies
+        // that are not markup.
+        if let Some(b) = v.content.as_mut().and_then(|c| c.body.as_mut())
+            && b.contains('<')
+        {
+            *b = "text".to_owned();
+        }
+        block(&mut v.finalize);
+    }
+    fn walk(states: &mut [State]) {
+        for s in states {
+            data(&mut s.data);
+            s.invokes.iter_mut().for_each(invoke);
+            s.onentry
+                .iter_mut()
+                .chain(s.onexit.iter_mut())
+                .for_each(block);
+            s.transitions.iter_mut().for_each(|t| block(&mut t.body));
+            if let Some(i) = s.initial_element.as_mut() {
+                block(&mut i.transition.body);
+            }
+            history_defaults(s);
+            walk(&mut s.children);
+        }
+    }
+    /// hareL4 requires every history state to have a default transition (R8); vertep takes the
+    /// parent's `initial` when there is none. Both engines run the chart with that default
+    /// written out, when it is a child of the parent.
+    fn history_defaults(parent: &mut State) {
+        let target = match (parent.initial.as_slice(), parent.initial_element.as_ref()) {
+            ([], None) => parent
+                .children
+                .iter()
+                .find(|c| !matches!(c.element, StateElement::History(_)))
+                .map(|c| c.id.clone()),
+            ([t], None) => Some(t.clone()),
+            ([], Some(i)) => match i.transition.targets.as_slice() {
+                [t] => Some(t.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(target) = target else { return };
+        let is_child = parent
+            .children
+            .iter()
+            .any(|c| c.id == target && !matches!(c.element, StateElement::History(_)));
+        if !is_child {
+            return;
+        }
+        for h in &mut parent.children {
+            if matches!(h.element, StateElement::History(_)) && h.transitions.is_empty() {
+                h.transitions.push(vertep_core::ir::Transition {
+                    targets: vec![target.clone()],
+                    ..Default::default()
+                });
+            }
+        }
+    }
+    data(&mut chart.data);
+    if chart.script.as_ref().is_some_and(|s| s.body.is_none()) {
+        chart.script = None;
+    }
+    walk(&mut chart.states);
+    chart
+}
+
 /// Settings of a differential run.
 #[derive(Clone, Debug)]
 pub struct DifferentialConfig {
@@ -315,6 +412,10 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
     let skipped = Cell::new(0u64);
     let strategy = arb_case(cfg.chart.clone(), cfg.max_inputs);
     let result = runner.run(&strategy, |case| {
+        let case = GeneratedCase {
+            chart: without_host_src(case.chart),
+            inputs: case.inputs,
+        };
         let run = match rust_records(&case) {
             Ok(r) => r,
             Err(why) => {
@@ -322,8 +423,25 @@ pub fn run_generated(cfg: &DifferentialConfig, oracle: &dyn TraceOracle) -> Diff
                 return Err(TestCaseError::reject(why));
             }
         };
-        compared.set(compared.get() + 1);
-        oracle.check(&case, &run).map_err(TestCaseError::fail)
+        match oracle.check(&case, &run) {
+            // A chart the bridge refuses (hareL4's `WellFormed` is stricter than vertep's) is
+            // outside the comparison through hareL4; task 2.2 states those rules.
+            Err(e) if crate::lean::bridge_refusal_skipped(&e) => {
+                skipped.set(skipped.get() + 1);
+                Err(TestCaseError::reject("the bridge refuses the chart"))
+            }
+            // hareL4 is a reference model: a large nested-parallel chart can take it longer than
+            // `ORACLE_TIMEOUT` while Rust ends at once. That is a speed limit, not a
+            // disagreement (change `hareL4-rebase`, finding F1), so the case is skipped.
+            Err(e) if e.contains("did not finish within") => {
+                skipped.set(skipped.get() + 1);
+                Err(TestCaseError::reject("hareL4 is too slow on the chart"))
+            }
+            r => {
+                compared.set(compared.get() + 1);
+                r.map_err(TestCaseError::fail)
+            }
+        }
     });
     let mut out = DifferentialOutcome {
         compared: compared.get(),

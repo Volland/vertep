@@ -1,7 +1,13 @@
-import VertepLean.Config.Tree
+import VertepLean.Compiled
+import VertepLean.Harel.WfTree
 
 /-!
-# Compile correctness: the IR side
+# Tree facts for the RDF equivalence proofs
+
+These lemmas were part of `VertepLean/Config` (compile correctness, deleted by task 3.2 of change
+`hareL4-rebase`); the RDF proofs of `Rdf/Equiv` still use them.
+
+## The IR side
 
 Facts about `State.flatten`, `State.parented`, `Chart.allStates`, `Chart.ids` and `Chart.parentOf`
 of a chart with unique identifiers, and the preorder position `pos` a state gets in the compiled
@@ -380,5 +386,64 @@ theorem not_mem_desc_self {s : State} (hs : s ∈ c.allStates) :
   exact hnd'.1 (List.mem_map_of_mem h)
 
 end
+
+
+/-! ## Generic facts -/
+
+theorem transGen_head {α : Type} {r : α → α → Prop} {a b d : α} (h : r a b)
+    (h' : Relation.TransGen r b d) : Relation.TransGen r a d := by
+  induction h' with
+  | single hb => exact Relation.TransGen.tail (Relation.TransGen.single h) hb
+  | tail _ hc ih => exact Relation.TransGen.tail ih hc
+
+theorem transGen_walk {α : Type} {r : α → α → Prop} {a b : α} (h : Relation.TransGen r a b) :
+    ∃ m, ∃ f : Nat → α, 0 < m ∧ f 0 = a ∧ f m = b ∧ ∀ i, i < m → r (f i) (f (i + 1)) := by
+  induction h with
+  | single hb =>
+    rename_i b'
+    refine ⟨1, fun i => if i = 0 then a else b', by omega, by simp, by simp, fun i hi => ?_⟩
+    have : i = 0 := by omega
+    subst this; simpa using hb
+  | @tail b' c' _ hc ih =>
+    obtain ⟨m, f, hm, h0, hmb, hstep⟩ := ih
+    refine ⟨m + 1, fun i => if i ≤ m then f i else c', by omega, by simp [h0],
+      by simp only [show ¬(m + 1 ≤ m) by omega, ↓reduceIte], fun i hi => ?_⟩
+    by_cases him : i < m
+    · simp only [Nat.le_of_lt him, ↓reduceIte, show i + 1 ≤ m by omega]
+      exact hstep i him
+    · have : i = m := by omega
+      subst this
+      simp only [Nat.le_refl, ↓reduceIte, show ¬(i + 1 ≤ i) by omega, hmb]; exact hc
+
+theorem nodup_map_of_inj {α β : Type} (f : α → β) : ∀ {l : List α}, l.Nodup →
+    (∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y) → (l.map f).Nodup
+  | [], _, _ => by simp
+  | a :: l, hnd, hinj => by
+    rw [List.nodup_cons] at hnd
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun hm => ?_, nodup_map_of_inj f hnd.2 (fun x hx y hy => hinj x (by simp [hx]) y (by simp [hy]))⟩
+    obtain ⟨b, hb, he⟩ := List.mem_map.1 hm
+    have := hinj a (by simp) b (by simp [hb]) he.symm
+    subst this; exact hnd.1 hb
+
+/-- Pigeonhole: `n + 1` values below `n` repeat. -/
+theorem pigeonhole (n : Nat) (f : Nat → Nat) (hf : ∀ k, k ≤ n → f k < n) :
+    ∃ i j, i < j ∧ j ≤ n ∧ f i = f j := by
+  refine Classical.byContradiction fun hne => ?_
+  have hinj : ∀ x ∈ List.range (n + 1), ∀ y ∈ List.range (n + 1), f x = f y → x = y := by
+    intro x hx y hy he
+    simp only [List.mem_range] at hx hy
+    refine Classical.byContradiction fun hxy => ?_
+    rcases Nat.lt_or_gt_of_ne hxy with h | h
+    · exact hne ⟨x, y, h, by omega, he⟩
+    · exact hne ⟨y, x, h, by omega, he.symm⟩
+  have hnd := nodup_map_of_inj f List.nodup_range hinj
+  have hsub : (List.range (n + 1)).map f ⊆ List.range n := by
+    intro y hy
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hy
+    simp only [List.mem_range] at hk ⊢
+    exact hf k (by omega)
+  have := hnd.length_le_of_subset hsub
+  simp only [List.length_map, List.length_range] at this; omega
 
 end Vertep.CompileProof

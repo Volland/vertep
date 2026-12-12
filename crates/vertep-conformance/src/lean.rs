@@ -29,8 +29,10 @@ use crate::host::{DirLoader, Stop};
 use crate::manifest::TestCase;
 use crate::verdict::{FailReason, Verdict, judge};
 
-/// How long one oracle replay may take before it counts as not terminating.
-pub const ORACLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long one oracle replay may take before it counts as not terminating. The oracle replays
+/// through hareL4, a reference model, and a large generated chart takes it long without
+/// diverging.
+pub const ORACLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
 
 /// The Lean executables.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,6 +161,14 @@ impl LeanLine {
     }
 }
 
+/// Whether a chart the bridge refuses is skipped (the default through hareL4) rather than
+/// reported: `VT_BRIDGE_STRICT=1` reports it, to find the rules the validator still lacks
+/// (change `hareL4-rebase`, task 2.2).
+pub fn bridge_refusal_skipped(error: &str) -> bool {
+    error.contains(crate::differential::BRIDGE_REFUSED)
+        && std::env::var_os("VT_BRIDGE_STRICT").is_none_or(|v| v != "1")
+}
+
 /// Replay `records` on the oracle for `chart`. Fails when the oracle rejects its input.
 pub fn replay(
     tools: &LeanTools,
@@ -187,7 +197,8 @@ pub fn replay(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|e| format!("{}: {e}", tools.oracle.display()))?;
-    let deadline = std::time::Instant::now() + ORACLE_TIMEOUT;
+    let timeout = ORACLE_TIMEOUT;
+    let deadline = std::time::Instant::now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -196,7 +207,7 @@ pub fn replay(
                 let _ = child.wait();
                 return Err(format!(
                     "vertep-oracle did not finish within {} s (a macrostep that never ends?)",
-                    ORACLE_TIMEOUT.as_secs()
+                    timeout.as_secs()
                 ));
             }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),

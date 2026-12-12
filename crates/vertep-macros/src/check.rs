@@ -305,6 +305,19 @@ fn structural_error(
         ViolationKind::HistoryDefaultCycle { history } => {
             format!("the default entry of history `{history}` never reaches a state")
         }
+        ViolationKind::InvalidName { id } => {
+            format!(
+                "`{id}` is not a valid XML name (letters, digits, `_`, `-` and `.`, not starting with a digit)"
+            )
+        }
+        ViolationKind::EmptyEventName => "an event name is empty".to_string(),
+        ViolationKind::EmptyIf => "an `<if>` needs at least its condition branch".to_string(),
+        ViolationKind::HistoryDefaultMissing => {
+            "a history state needs exactly one default transition".to_string()
+        }
+        ViolationKind::IllegalExtension { ns, local } => {
+            format!("extension `{{{ns}}}{local}` is not a well-formed foreign extension")
+        }
         ViolationKind::ConflictingAttributes {
             element,
             attributes,

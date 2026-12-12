@@ -56,7 +56,7 @@ def rdfAgrees (name : String) : IO Bool := do
   let (nq, canon, version, _) ← fixture name
   match Oracle.loadChart nq with
   | .error _ => pure false
-  | .ok (c, _) => pure (canonicalNQuads c == canon && chartVersion c == version.trimAscii.toString &&
+  | .ok c => pure (canonicalNQuads c == canon && chartVersion c == version.trimAscii.toString &&
       roundTrips c)
 
 #eval show IO Unit from do
@@ -71,31 +71,35 @@ def rdfAgrees (name : String) : IO Bool := do
 
 /-! ## The differential oracle -/
 
-/-- On a chart and the Rust run's records, the oracle writes one trace record per macrostep,
-with the configuration, the effects and (checked against the tape) the datamodel requests, and
+/-- On a chart and the Rust run's records, the oracle replays them through hareL4 and writes one
+trace record per macrostep, with the configuration, the effects and the datamodel requests, and
 they equal the Rust traces. -/
 -- @tg: verifies:: [[openspec:formal-model#Differential Oracle#Oracle trace]] {level: integration}
 def oracleTrace (name : String) : IO Bool := do
   let (nq, _, _, jsonl) ← fixture name
-  match Oracle.loadChart nq, Oracle.parseRecords jsonl with
-  | .ok (_, cc), .ok rs =>
-    let out := Oracle.replayAll cc rs
-    pure (out.length == rs.length && rs.length > 0 && (Oracle.firstDifference out).isNone)
+  match Oracle.load nq, Oracle.parseRecords jsonl with
+  | .ok L, .ok rs =>
+    let out := Oracle.replayAll 10000 L rs
+    pure (out.length == rs.length && rs.length > 0 &&
+      (Harel.Conformance.firstDifference rs out).isNone)
   | _, _ => pure false
 
 #eval show IO Unit from do
   for n in ["144-ecmascript-0", "436-null-0"] do
     unless (← oracleTrace n) do throw (IO.userError s!"oracle disagreement on {n}")
 
-/-- A record whose trace differs from the Lean trace is reported as the first difference. -/
+/-- A record whose trace differs from the replayed trace is reported as the first difference. -/
 -- @tg: verifies:: [[openspec:formal-model#Differential Oracle#Trace mismatch detected]] {level: integration}
 def mismatchDetected : IO Bool := do
   let (nq, _, _, jsonl) ← fixture "144-ecmascript-0"
-  match Oracle.loadChart nq, Oracle.parseRecords jsonl with
-  | .ok (_, cc), .ok (r :: rs) =>
-    -- the recorded trace claims the session did not terminate
-    let r' := { r with trace := { r.trace with terminated := !r.trace.terminated } }
-    pure ((Oracle.firstDifference (Oracle.replayAll cc (r' :: rs))).map (·.1) == some 0)
+  match Oracle.load nq, Oracle.parseRecords jsonl with
+  | .ok L, .ok rs =>
+    let out := Oracle.replayAll 10000 L rs
+    -- the replayed first trace claims a different configuration
+    let bad := match out with
+      | t :: ts => (t.setObjVal! "configuration" (Lean.Json.arr #[Lean.Json.str "no-such-state"])) :: ts
+      | [] => []
+    pure ((Harel.Conformance.firstDifference rs bad).map (·.1) == some 0)
   | _, _ => pure false
 
 #eval show IO Unit from do
@@ -196,7 +200,7 @@ def typedChartCertified : IO Bool := do
   let version := (← IO.FS.readFile "VertepTests/data/order-rust.version").trimAscii.toString
   match Oracle.loadChart nq with
   | .error _ => pure false
-  | .ok (c, _) =>
+  | .ok c =>
     let certified := match Certify.check nq with
       | .certified v => v == version
       | _ => false

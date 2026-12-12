@@ -246,7 +246,11 @@ fn types_exe() -> Option<PathBuf> {
 
 /// Write the cases and ask `vertep-types`; `Err` with its report on a disagreement.
 fn judge(exe: &Path, cases: &[serde_json::Value]) -> Result<String, String> {
-    let dir = std::env::temp_dir().join(format!("vertep-types-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "vertep-types-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join("cases.jsonl");
     let text: Vec<String> = cases.iter().map(|c| c.to_string()).collect();

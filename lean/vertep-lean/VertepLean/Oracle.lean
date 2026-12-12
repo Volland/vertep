@@ -1,125 +1,101 @@
 import LeanRDF.Parse.NQuads.Parser
 import VertepLean.Json
+import VertepLean.Harel.Bridge
 import VertepLean.Rdf.Reconstruct
+import Harel.Conformance
 
 /-!
 # The differential oracle
 
 `vertep-oracle` reads a chart as N-Quads of its projection (design D6), decodes it with
-`Rdf.fromRDF`, decides `WellFormed` with `checkWF` (proven correct), compiles it, and replays a
-Rust run given as `OracleRecord` JSON Lines: for each record it runs `start` or `step` on the
-record's input with the record's datamodel answer tape and writes the Lean `MacrostepTrace`.
-With `--compare` it compares each Lean trace with the record's and reports the first differing
-record. A run whose datamodel requests differ from the tape (other requests, fewer, or more) is a
-difference too. A macrostep that runs out of the microstep budget is written as
-`{"budgetExceeded": BUDGET, "trace": PARTIAL}`: the error together with the partial trace, as
-Rust's `BudgetExceeded { partial }` returns both.
+`Rdf.fromRDF`, translates it with the bridge (`Vertep.Chart.toHarel`, which checks hareL4's
+`WellFormed`), and replays a Rust run given as `OracleRecord` JSON Lines through hareL4
+(change `hareL4-rebase`, task 3.1, design R2). The records are read by hareL4's record reader,
+which translates Rust's datamodel requests into the Tape datamodel's, and replayed by
+`Harel.Conformance.replayRecords` under `Variant.appendixD`. vertep-lean's own step is not
+involved.
 
 ```
-vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare]
+vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare] [--budget N]
 ```
 
-Exit codes: `0` traces produced (and, with `--compare`, all equal); `1` a record differs (or the
-Lean step failed); `3` an input error (unreadable files, a graph that is not the projection of a
-chart, a chart that is not well-formed, malformed JSON).
+Exit codes: `0` traces produced (and, with `--compare`, all equal); `1` a record failed or
+differs; `3` an input error (unreadable files, a graph that is not the projection of a chart, a
+chart the bridge refuses, malformed JSON).
 -/
 
 namespace Vertep.Oracle
 
-open Lean (Json)
+open Lean Harel.Core Harel.Conformance
 
-/-- Read a chart from N-Quads (graph names ignored): decode, check, compile. -/
-def loadChart (src : String) : Except String (Chart × CChart) := do
+/-- Read a chart from N-Quads (graph names ignored). -/
+def loadChart (src : String) : Except String Chart := do
   let ds ← match LeanRDF.NQuads.parse src with
     | .ok d => pure d
     | .error e => throw s!"N-Quads: {e}"
-  let triples := ds.toList.map (·.triple)
-  let (c, _) ← Rdf.fromRDF triples
-  let cc ← compile c
-  pure (c, cc)
+  let (c, _) ← Rdf.fromRDF (ds.toList.map (·.triple))
+  pure c
 
-/-- The outcome of replaying one record. -/
-inductive Replay where
-  /-- The Lean trace, the record's trace, the next session, and the microstep budget when it
-  ran out (the trace is then partial). -/
-  | ok (lean : MacrostepTrace) (rust : MacrostepTrace) (next : Option Session)
-      (exceeded : Option Nat)
-  /-- The Lean step failed or issued other datamodel requests than the tape records. -/
-  | failed (msg : String) (rust : MacrostepTrace)
+/-- Read a chart from N-Quads and bridge it to hareL4. -/
+def load (src : String) : Except String Loaded := do
+  let c ← loadChart src
+  let wf ← c.toWFChart
+  return ⟨c.datamodel, wf⟩
 
-/-- Replay one record from the current session. -/
-def replay (cc : CChart) (cur : Option Session) (r : Json.OracleRecord) : Replay :=
-  -- A macrostep that runs out of the microstep budget yields its partial result, as Rust's
-  -- `BudgetExceeded { partial }` does; it is replayed and written like any other.
-  let (res, budget) := match r.input, cur with
-    | .start si, _ => (startFull cc si r.tape, si.options.microstepBudget)
-    | .step i, some s => (stepFull cc s i r.tape, s.options.microstepBudget)
-    | .step _, none => (.error (.illFormed "a step record before the start record"), 0)
-  match res with
-  | .error e => .failed s!"the Lean step failed: {repr e}" r.trace
-  | .ok (exhausted, o) =>
-    if o.requestList != r.tape.map (·.request) then
-      .failed s!"datamodel requests differ from the tape: Lean issued {o.requestList.length}, the tape records {r.tape.length}" r.trace
-    else .ok o.trace r.trace (some o.session) (if exhausted then some budget else none)
+/-- The value of option `k`. -/
+def argOf (args : List String) (k : String) : Option String :=
+  match args.dropWhile (· != k) with
+  | _ :: v :: _ => some v
+  | _ => none
 
-/-- Replay every record; the Lean traces (or failures) in order. -/
-def replayAll (cc : CChart) (rs : List Json.OracleRecord) : List Replay :=
-  (rs.foldl (fun (acc : List Replay × Option Session) r =>
-    let x := replay cc acc.2 r
-    match x with
-    | .ok _ _ next _ => (acc.1 ++ [x], next)
-    | .failed .. => (acc.1 ++ [x], acc.2)) ([], none)).1
+/-- vertep's `originverified` on the events a macrostep forwards to its invocations. hareL4's
+events have no such field; an `autoforward` forwards the macrostep's external event, which is
+the record's input, so the flag is the input's. -/
+def withOriginVerified (input : Json) (trace : Json) : Json :=
+  match (input.getObjValD "Event").getObjValD "originverified", trace.getObjValD "effects" with
+  | .bool v, .arr effs =>
+    let fix (e : Json) : Json :=
+      match e.getObjValD "Forward" with
+      | .null => e
+      | fwd =>
+        let ev := fwd.getObjValD "event"
+        Json.mkObj [("Forward", fwd.setObjVal! "event" (ev.setObjVal! "originverified" (.bool v)))]
+    trace.setObjVal! "effects" (.arr (effs.map fix))
+  | _, _ => trace
 
-/-- Index and description of the first record whose Lean trace differs from the Rust one. -/
-def firstDifference (rs : List Replay) : Option (Nat × String) :=
-  (rs.zipIdx.find? fun (x, _) => match x with
-    | .ok l r _ _ => l != r
-    | .failed .. => true).map fun (x, i) => match x with
-    | .ok l r _ _ =>
-      (i, s!"lean: {(Json.traceToJson l).compress}\nrust: {(Json.traceToJson r).compress}")
-    | .failed m r => (i, s!"{m}\nrust: {(Json.traceToJson r).compress}")
+/-- Read the records file: one record per non-blank line. -/
+def parseRecords (src : String) : Except String (List Record) :=
+  ((src.splitOn "\n").filter fun (l : String) => l.toList.any fun c => !c.isWhitespace).mapM recordOf
 
-/-- Parse the records file. -/
-def parseRecords (src : String) : Except String (List Json.OracleRecord) :=
-  ((src.splitOn "\n").filter (fun l => !l.isEmpty)).mapM fun l => do
-    Json.recordFromJson (← Lean.Json.parse l)
+/-- Replay records through hareL4: one trace per record. -/
+def replayAll (budget : Nat) (L : Loaded) (recs : List Record) : List Json :=
+  (replayRecords budget Vertep.Bridge.variant L recs).map fun t =>
+    withOriginVerified (t.getObjValD "input") t
 
 /-- The command line: exit code, standard output and standard error. -/
 -- @tg: implements:: [[openspec:formal-model#Differential Oracle]]
+-- @tg: implements:: [[openspec:formal-model#hareL4 Bridge]]
 def run (args : List String) : IO UInt32 := do
-  let rec opt : List String → String → Option String
-    | k :: v :: rest, key => if k == key then some v else opt (v :: rest) key
-    | _, _ => none
-  let usage := "usage: vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare]"
-  let (some chartPath, some recPath) := (opt args "--chart", opt args "--records")
+  let usage := "usage: vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare] [--budget N]"
+  let (some chartPath, some recPath) := (argOf args "--chart", argOf args "--records")
     | IO.eprintln usage; return 3
-  let chartSrc ← IO.FS.readFile chartPath
-  let recSrc ← IO.FS.readFile recPath
-  let (_, cc) ← match loadChart chartSrc with
-    | .ok x => pure x
+  let budget := ((argOf args "--budget").bind String.toNat?).getD 10000
+  let L ← match load (← IO.FS.readFile chartPath) with
+    | .ok L => pure L
     | .error e => IO.eprintln s!"chart: {e}"; return 3
-  let records ← match parseRecords recSrc with
-    | .ok x => pure x
-    | .error e => IO.eprintln s!"records: {e}"; return 3
-  let replays := replayAll cc records
-  let lines := replays.map fun x => match x with
-    | .ok l _ _ none => (Json.traceToJson l).compress
-    | .ok l _ _ (some b) =>
-      (Lean.Json.mkObj [("budgetExceeded", Lean.toJson b), ("trace", Json.traceToJson l)]).compress
-    | .failed m _ => (Lean.Json.mkObj [("error", .str m)]).compress
-  let out := String.join (lines.map (· ++ "\n"))
-  match opt args "--out" with
+  let recs ← match parseRecords (← IO.FS.readFile recPath) with
+    | .ok rs => pure rs
+    | .error m => IO.eprintln s!"records: {m}"; return 3
+  let traces := replayAll budget L recs
+  let out := String.join (traces.map (·.compress ++ "\n"))
+  match argOf args "--out" with
   | some p => IO.FS.writeFile p out
   | none => IO.print out
+  let failed := traces.any fun t => (t.getObjVal? "error").toOption.isSome
   if args.contains "--compare" then
-    match firstDifference replays with
-    | some (i, d) =>
-      IO.eprintln s!"first differing record: {i}\n{d}"
+    if let some (i, l, r) := Harel.Conformance.firstDifference recs traces then
+      IO.eprintln s!"first differing record: {i}\nharel: {l.compress}\nrust: {r.compress}"
       return 1
-    | none => return 0
-  else
-    return (if replays.any (fun x => match x with
-      | .failed .. => true
-      | _ => false) then 1 else 0)
+  return if failed then 1 else 0
 
 end Vertep.Oracle

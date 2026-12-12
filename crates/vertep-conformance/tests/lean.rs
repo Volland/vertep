@@ -33,6 +33,7 @@ fn case(suite: &Suite, id: &str) -> TestCase {
         .expect("a variant")
 }
 
+// @tg: verifies:: [[openspec:formal-model#hareL4 Bridge#Corpus agrees through hareL4]] {level: integration}
 #[test]
 #[ignore = "needs the Lean build; run with --features differential -- --ignored differential"]
 fn differential_irp_suite_on_lean() {
@@ -63,11 +64,41 @@ fn differential_irp_suite_on_lean() {
             r.divergence.as_deref().unwrap_or("")
         );
     }
+    // Through hareL4 (change hareL4-rebase, task 2.3) the known differences are listed in
+    // `harel-baseline.tsv`, and the divergences must be exactly those.
+    let baseline = harel_baseline();
+    let found: std::collections::BTreeSet<String> = report
+        .divergences()
+        .iter()
+        .map(|r| format!("{}/{}", r.test, r.datamodel))
+        .collect();
+    let new: Vec<_> = found.difference(&baseline).collect();
+    let fixed: Vec<_> = baseline.difference(&found).collect();
     assert!(
-        report.divergences().is_empty(),
-        "the Lean oracle differs from the Rust core"
+        new.is_empty() && fixed.is_empty(),
+        "hareL4 differs from the Rust core outside its baseline: {new:?}; listed but agreeing: {fixed:?}"
     );
-    assert!(report.gate_passes(), "{}", report.summary());
+    let breaking: Vec<_> = report
+        .build_failures()
+        .iter()
+        .map(|r| format!("{}/{}", r.test, r.datamodel))
+        .filter(|k| !baseline.contains(k))
+        .collect();
+    assert!(breaking.is_empty(), "{}", report.summary());
+}
+
+/// The IRP variants listed in `harel-baseline.tsv`, as `test/datamodel`.
+fn harel_baseline() -> std::collections::BTreeSet<String> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("harel-baseline.tsv");
+    std::fs::read_to_string(&path)
+        .expect("harel-baseline.tsv")
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|l| {
+            let mut f = l.split('\t');
+            format!("{}/{}", f.next().unwrap_or(""), f.next().unwrap_or(""))
+        })
+        .collect()
 }
 
 // @tg: verifies:: [[openspec:scxml-conformance#Lean Model Conformance#Same verdict on both]] {level: integration}

@@ -19,6 +19,10 @@ require leanrdf from git "https://github.com/Volland/rdf-lean" @ "b407b97424150f
 the Shapes Equivalence Theorem of the second phase. -/
 require «leanrdf-shacl» from git "https://github.com/Volland/rdf-lean" @ "b407b97424150fec25a1ade514c71ea7abc61b42" / "shacl"
 
+/-- hareL4, the general statechart library vertep-lean is being rebased onto (change
+`hareL4-rebase`), pinned to an exact commit on GitHub. -/
+require hareL4 from git "https://github.com/Volland/hareL4" @ "edc5ae0500ac45513e4551a129fe30fc6b96a1fd"
+
 /-- The model and its theorems. Warnings are errors, so a `sorry` (reported as a warning by
 Lean) fails the build. -/
 -- @tg: implements:: [[openspec:formal-model#Axiom Hygiene]]
@@ -31,7 +35,8 @@ VertepTests`. `VertepTests.Axioms` pins the axioms of every main theorem. -/
   globs := #[.andSubmodules `VertepTests]
 
 /-- The differential oracle (formal-model, *Differential Oracle*):
-`lake exe vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare]`. -/
+`lake exe vertep-oracle --chart CHART.nq --records RECORDS.jsonl [--out TRACES.jsonl] [--compare]`,
+replaying through hareL4. -/
 lean_exe «vertep-oracle» where
   root := `VertepOracleMain
 

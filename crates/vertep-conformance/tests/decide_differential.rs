@@ -36,7 +36,7 @@ use vertep_agent::{
 };
 use vertep_conformance::LeanTools;
 use vertep_conformance::differential::{GENERATED_MICROSTEP_BUDGET, chart_config, event_names};
-use vertep_conformance::lean::{compare_run, replay};
+use vertep_conformance::lean::{bridge_refusal_skipped, compare_run, replay};
 use vertep_core::datamodel::{DatamodelRegistry, Event, EventType, Value};
 use vertep_core::ir::{
     Chart, Extension, ExtensionValue, Span, State, StateElement, Transition, VT_NS,
@@ -493,6 +493,7 @@ fn check_decide(tools: &LeanTools, cases: u32) -> Counts {
             cases,
             failure_persistence: None,
             max_global_rejects: cases.saturating_mul(16).max(256),
+            max_local_rejects: 1 << 20,
             max_shrink_iters: 512,
             ..Config::default()
         },
@@ -509,6 +510,7 @@ fn check_decide(tools: &LeanTools, cases: u32) -> Counts {
         prop::collection::vec(arb_move(), 1..20),
     );
     let result = runner.run(&strategy, |(chart, pick, types, moves)| {
+        let chart = vertep_conformance::differential::without_host_src(chart);
         let Some(chart) = with_decide(chart, &pick) else {
             return Err(TestCaseError::reject("no ordinary state"));
         };
@@ -529,7 +531,12 @@ fn check_decide(tools: &LeanTools, cases: u32) -> Counts {
             c.macrosteps += run.core.records.len();
         }
         judge(tools, &run.lines).map_err(TestCaseError::fail)?;
-        judge_core(tools, &run).map_err(TestCaseError::fail)
+        match judge_core(tools, &run) {
+            Err(e) if bridge_refusal_skipped(&e) => {
+                Err(TestCaseError::reject("the bridge refuses the chart"))
+            }
+            r => r.map_err(TestCaseError::fail),
+        }
     });
     if let Err(e) = result {
         panic!("the agent machine disagrees with the Lean models: {e:?}");

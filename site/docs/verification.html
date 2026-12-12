@@ -172,13 +172,9 @@
         <tr><td>Types</td><td><code>Types.check_iff</code>, <code>check_sound</code>, <code>Chain.dedup</code>, <code>JsonSchema.validate_proj</code>, <code>JsonSchema.jsonSchema_agrees</code></td><td>The type checker decides the typing relation exactly, on every declaration block; the JSON Schema projection accepts a JSON value exactly when it has the type.</td></tr>
       </tbody>
     </table>
-    <p>The statement of the configuration theorem, from <code>VertepLean/Config/Theorem.lean</code>:</p>
-<pre data-lang="Lean"><code>def ConfigurationWellFormedness : Prop :=
-  ∀ c : Chart, WellFormed c → ∀ cc, compile c = .ok cc →
-    ∀ s, Reachable cc s → s.terminated = false → Legal cc s.config
-
-theorem configuration_wellformedness : ConfigurationWellFormedness :=
-  configuration_wellformedness_of compile_cwf entry_legal</code></pre>
+    <p>The statement of the configuration theorem, from <code>VertepLean/Harel/Legal.lean</code>, proved from hareL4's <code>start_legal</code> and <code>macrostep_legal</code> on the chart's hareL4 translation:</p>
+<pre data-lang="Lean"><code>theorem configuration_wellformedness (_hw : c.toWFChart = .ok w)
+    {s : Snapshot (Dm c) w.n} (h : Reach w s) : Legal w s.config</code></pre>
     <p>Proving it was not a formality. The attempt found three bugs in the W3C Appendix D entry algorithm as both cores implemented it, each producing an illegal configuration from a valid chart with history states. All three are fixed in Rust and Lean, with regression tests on both sides. The Rust property test <code>crates/vertep-conformance/tests/config_legality.rs</code> never generated those shapes, which is why the proof, not the test, found them. The protocol models found two more bugs in the Rust runtime (an outbox mark that passed refused sends, and colliding mailbox row IRIs when two nodes share a store), also fixed.</p>
     <div class="callout"><p>Some limits are deliberate. The type theorems read a <code>pattern</code> as the lexical rule its regular expression encodes; the regular expressions themselves are not proven equal to those rules. Lean decides <code>int</code> on the exact decimal while Rust decides it on an <code>f64</code>, so differential cases stay away from the edges of the signed 64-bit range.</p></div>
 
