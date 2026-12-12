@@ -532,6 +532,119 @@ theorem pres_evalPayload (names : List String) (ps : List (Harel.Core.Param (TDm
         refine pres_bind Γ (pres_mapM Γ _ (ParamVal Γ) (pres_evalParam Γ ctx) ps) fun pv hpv => ?_
         exact pres_pure Γ _ _ (Or.inr ⟨nl, pv, hnl, hpv, rfl⟩)
 
+theorem pres_modifyEx (f : ExState (TDm lang) → ExState (TDm lang))
+    (hf : ∀ st, Holds Γ st → Holds Γ (f st)) :
+    Pres Γ (EM.modifyEx f : Harel.Core.EM (TDm lang) Unit) (fun _ => True) :=
+  fun st hs => ⟨hf st hs, fun _ _ => trivial⟩
+
+theorem pres_getEx : Pres Γ (EM.getEx : Harel.Core.EM (TDm lang) (ExState (TDm lang)))
+    (fun _ => True) :=
+  fun _ hs => ⟨hs, fun _ _ => trivial⟩
+
+/-- The checks of a `<send>`: every payload it can compute fits every event name it can carry. -/
+def SendT (s : Harel.Core.Send (TDm lang)) : Prop :=
+  ∀ ev d, (∀ m, s.event = some (LitOrExpr.lit m) → ev = m) → (s.event = none → ev = "") →
+    PayT Γ s.namelist s.params s.content d → PayloadTyped Γ ev (dataValue d)
+
+theorem holds_enqueue {st : ExState (TDm lang)} (h : Holds Γ st) {e : Harel.Core.Event TVal}
+    (he : EvTyped Γ e) : Holds Γ (st.enqueue e) := by
+  obtain ⟨h1, h2, h3⟩ := h
+  refine ⟨h1, ?_, h3⟩
+  intro x hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact h2 x hx
+  · obtain rfl := List.mem_singleton.mp hx
+    exact he
+
+theorem holds_emit {st : ExState (TDm lang)} (h : Holds Γ st) {f : Harel.Core.Effect TVal}
+    (hf : EffTyped Γ f) : Holds Γ (st.emit f) := by
+  obtain ⟨h1, h2, h3⟩ := h
+  refine ⟨h1, h2, ?_⟩
+  intro x hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact h3 x hx
+  · obtain rfl := List.mem_singleton.mp hx
+    exact hf
+
+theorem holds_raiseError (hP : Plat Γ lang) {st : ExState (TDm lang)} (h : Holds Γ st)
+    (e : DmError) : Holds Γ (st.raiseError e) :=
+  holds_enqueue Γ h (hP.err e)
+
+theorem pres_mono {α : Type} {m : Harel.Core.EM (TDm lang) α} {Q R : α → Prop}
+    (h : Pres Γ m Q) (hq : ∀ a, Q a → R a) : Pres Γ m R :=
+  fun st hs => ⟨(h st hs).1, fun a ha => hq a ((h st hs).2 a ha)⟩
+
+theorem pres_fail_bind {α β : Type} (k : α → Harel.Core.EM (TDm lang) β) (Q : β → Prop) :
+    Pres Γ ((EM.fail : Harel.Core.EM (TDm lang) α) >>= k) Q := by
+  intro st hs
+  rw [run_bind]
+  have h : Harel.Core.EM.run (EM.fail : Harel.Core.EM (TDm lang) α) st =
+      (Except.error { message := "execution error" }, st) := rfl
+  rw [h]
+  exact ⟨hs, fun a ha => by cases ha⟩
+
+/-- The end of `sendRest`, once the event name, target, type and delay are known. -/
+def sendTail (ctx : Ctx) (s : Harel.Core.Send (TDm lang)) (sid : String) (exposed : Bool)
+    (ev : String) (target type : Option String) (delay : Nat) : Harel.Core.EM (TDm lang) Unit := do
+  let data ← evalPayload ctx s.namelist s.params s.content
+  if !scxmlType type || !(target.all fun t => t.startsWith "#_" || t.contains ':') then
+    EM.fail
+  if target == some "#_internal" && delay == 0 then
+    let shown := if exposed then some sid else none
+    EM.modifyEx (·.enqueue { name := ev, type := .internal, sendid := shown, data := data })
+  else
+    EM.modifyEx fun st =>
+      if st.reaches target then
+        { (st.emit (.send ev target type sid delay data exposed)) with
+          sendIds := st.sendIds ++ [sid] }
+      else st.enqueue (commErrorEvent sid)
+
+theorem pres_sendTail (hP : Plat Γ lang) (s : Harel.Core.Send (TDm lang)) (sid : String)
+    (exposed : Bool) (hS : SendT Γ s) (ev : String)
+    (hev : (∀ m, s.event = some (LitOrExpr.lit m) → ev = m) ∧ (s.event = none → ev = ""))
+    (target type : Option String) (delay : Nat) :
+    Pres Γ (sendTail ctx s sid exposed ev target type delay) (fun _ => True) := by
+  unfold sendTail
+  refine pres_bind Γ (pres_evalPayload Γ ctx s.namelist s.params s.content) fun data hd => ?_
+  have hty : PayloadTyped Γ ev (dataValue data) := hS ev data hev.1 hev.2 hd
+  dsimp only
+  split
+  · exact pres_fail_bind Γ _ _
+  · split
+    · exact pres_mono Γ (pres_modifyEx Γ _ fun st hst => holds_enqueue Γ hst hty) fun _ _ => trivial
+    · refine pres_mono Γ (pres_modifyEx Γ _ fun st hst => ?_) fun _ _ => trivial
+      split
+      · exact holds_emit Γ hst hty
+      · exact holds_enqueue Γ hst (hP.comm sid)
+
+theorem pres_sendRest (hP : Plat Γ lang) (s : Harel.Core.Send (TDm lang)) (sid : String)
+    (exposed : Bool) (hS : SendT Γ s) : Pres Γ (sendRest ctx s sid exposed) (fun _ => True) := by
+  unfold sendRest
+  refine pres_bind Γ (Q := fun ev => (∀ m, s.event = some (LitOrExpr.lit m) → ev = m) ∧
+      (s.event = none → ev = "")) ?_ ?_
+  · refine pres_map Γ (pres_evalOpt Γ ctx s.event) fun r hr => ⟨?_, ?_⟩
+    · intro m hm; rw [hr.1 m hm]; rfl
+    · intro hn; rw [hr.2 hn]; rfl
+  intro ev hev
+  refine pres_bind Γ (Q := fun _ => True) (pres_mono Γ (pres_evalOpt Γ ctx s.target) fun _ _ => trivial) ?_
+  intro target _
+  refine pres_bind Γ (Q := fun _ => True) (pres_mono Γ (pres_evalOpt Γ ctx s.type) fun _ _ => trivial) ?_
+  intro type _
+  dsimp only
+  cases hd : s.delay with
+  | none =>
+    simp only [pure_bind]
+    exact pres_sendTail Γ ctx hP s sid exposed hS ev hev target type 0
+  | some x =>
+    simp only
+    refine pres_bind Γ (Q := fun _ => True) (pres_mono Γ (pres_evalLitOrExpr Γ ctx x) fun _ _ => trivial) ?_
+    intro dstr _
+    cases parseDelay dstr with
+    | none => exact pres_fail_bind Γ _ _
+    | some d =>
+      simp only [pure_bind]
+      exact pres_sendTail Γ ctx hP s sid exposed hS ev hev target type d
+
 end eval
 
 end Vertep.Bridge
