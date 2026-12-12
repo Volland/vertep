@@ -703,6 +703,182 @@ theorem pres_evalSend (hP : Plat Γ lang) (s : Harel.Core.Send (TDm lang)) (hS :
     · simp only [pure_bind]
       exact hT i true
 
+/-! ## Executable content -/
+
+mutual
+/-- The events an action can emit are typed (the executable-content checks of the chart, over
+hareL4's actions). -/
+def ActOk : Harel.Core.Action (TDm lang) → Prop
+  | .raise e => PayloadTyped Γ e .undefined
+  | .send s => SendT Γ s
+  | .cond cl => ClausesOk cl
+  | .foreach _ _ _ body => ActsOk body
+  | .log .. => True
+  | .assign .. => True
+  | .script _ => True
+  | .cancel _ => True
+  | .foreign _ => True
+def ActsOk : List (Harel.Core.Action (TDm lang)) → Prop
+  | [] => True
+  | a :: as => ActOk a ∧ ActsOk as
+def ClausesOk : List (Harel.Core.Clause (TDm lang)) → Prop
+  | [] => True
+  | .mk _ b :: cs => ActsOk b ∧ ClausesOk cs
+end
+
+/-- A state transformer that keeps the invariant. -/
+def HoldsP (f : ExState (TDm lang) → ExState (TDm lang) × Bool) : Prop :=
+  ∀ st, Holds Γ st → Holds Γ (f st).1
+
+theorem holds_runEM (hP : Plat Γ lang) {m : Harel.Core.EM (TDm lang) Unit} {Q : Unit → Prop}
+    (hm : Pres Γ m Q) : HoldsP Γ (runEM m) := by
+  intro st hs
+  unfold runEM
+  obtain ⟨h1, -⟩ := hm st hs
+  rcases hr : Harel.Core.EM.run m st with ⟨r, st'⟩
+  rw [hr] at h1
+  cases r with
+  | ok a => exact h1
+  | error e => exact holds_raiseError Γ hP h1 e
+
+theorem pres_evalAtomic (hP : Plat Γ lang) (a : Harel.Core.Action (TDm lang)) (ha : ActOk Γ a) :
+    Pres Γ (evalAtomic ctx a) (fun _ => True) := by
+  cases a with
+  | raise e =>
+    exact pres_mono Γ (pres_modifyEx Γ _ fun st hst => holds_enqueue Γ hst ha) fun _ _ => trivial
+  | log label expr =>
+    unfold evalAtomic
+    dsimp only
+    cases expr with
+    | none =>
+      simp only [pure_bind]
+      exact pres_mono Γ (pres_modifyEx Γ _ fun st hst => holds_emit Γ hst trivial) fun _ _ => trivial
+    | some e =>
+      refine pres_bind Γ (Q := fun _ => True)
+        (pres_map Γ (pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx e) (fun _ _ _ _ => trivial))
+          fun _ _ => trivial) fun v _ => ?_
+      exact pres_mono Γ (pres_modifyEx Γ _ fun st hst => holds_emit Γ hst trivial) fun _ _ => trivial
+  | assign l c =>
+    unfold evalAtomic
+    refine pres_bind Γ (Q := fun _ => True) (pres_mono Γ (pres_evalContent Γ ctx c) fun _ _ => trivial)
+      fun v _ => ?_
+    exact pres_dm Γ _ _ (fun s => suffix_assign s ctx l v) (fun _ _ _ _ => trivial)
+  | script e =>
+    unfold evalAtomic
+    exact pres_bind Γ (Q := fun _ => True)
+      (pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx e) (fun _ _ _ _ => trivial))
+      fun _ _ => pres_pure Γ _ _ trivial
+  | send s => exact pres_evalSend Γ ctx hP s ha
+  | cancel x =>
+    unfold evalAtomic
+    refine pres_bind Γ (Q := fun _ => True) (pres_mono Γ (pres_evalLitOrExpr Γ ctx x) fun _ _ => trivial)
+      fun i _ => ?_
+    exact pres_mono Γ (pres_modifyEx Γ _ fun st hst => holds_emit Γ hst trivial) fun _ _ => trivial
+  | foreign _ => exact pres_pure Γ _ _ trivial
+  | cond _ => exact pres_pure Γ _ _ trivial
+  | foreach a i x b => exact pres_pure Γ _ _ trivial
+
+theorem pres_bindItem (item : String) (index : Option String) (v : TVal) (k : Nat) :
+    Pres Γ (bindItem (D := TDm lang) item index v k) (fun _ => True) := by
+  unfold bindItem
+  refine pres_bind Γ (Q := fun _ => True)
+    (pres_dm Γ _ _ (fun s => suffix_bindLoc s item v) (fun _ _ _ _ => trivial)) fun _ _ => ?_
+  cases index with
+  | none => exact pres_pure Γ _ _ trivial
+  | some l =>
+    exact pres_dm Γ _ _ (fun s => suffix_bindLoc s l _) (fun _ _ _ _ => trivial)
+
+theorem foreachFold_holds (hP : Plat Γ lang) (g : ExState (TDm lang) → ExState (TDm lang) × Bool)
+    (hg : HoldsP Γ g) (item : String) (index : Option String) :
+    ∀ (vs : List TVal) (acc : ExState (TDm lang) × Bool × Nat), Holds Γ acc.1 →
+      Holds Γ (foreachFold g item index vs acc).1
+  | [], acc, h => h
+  | v :: vs, acc, h => by
+    simp only [foreachFold]
+    show Holds Γ (foreachFold g item index vs _).1
+    apply foreachFold_holds hP g hg item index vs
+    dsimp only
+    split
+    · have hb := holds_runEM Γ hP (pres_bindItem Γ item index v acc.2.2) acc.1 h
+      split
+      · rename_i st1 hr
+        rw [hr] at hb
+        exact hb
+      · rename_i st1 hr
+        rw [hr] at hb
+        exact hg _ hb
+    · exact h
+
+mutual
+theorem execAct_holds (hP : Plat Γ lang) : ∀ (a : Harel.Core.Action (TDm lang)), ActOk Γ a →
+    HoldsP Γ (execAct ctx a)
+  | .cond cl, h => by
+    simp only [execAct]
+    exact execClauses_holds hP cl h
+  | .foreach arr item index body, h => by
+    intro st hs
+    simp only [execAct]
+    have hf : Pres Γ (foreachItems ctx arr : Harel.Core.EM (TDm lang) (List TVal)) (fun _ => True) := by
+      unfold foreachItems
+      refine pres_bind Γ (Q := fun _ => True)
+        (pres_dm Γ _ _ (fun s => suffix_evalExpr s ctx arr) (fun _ _ _ _ => trivial)) fun v _ => ?_
+      cases (TDm lang).items v with
+      | ok vs => exact pres_pure Γ _ _ trivial
+      | error e => exact pres_throw Γ _ _
+    obtain ⟨h1, -⟩ := hf st hs
+    rcases hr : Harel.Core.EM.run (foreachItems ctx arr) st with ⟨r, st'⟩
+    rw [hr] at h1
+    cases r with
+    | error e => exact holds_raiseError Γ hP h1 e
+    | ok vs =>
+      exact foreachFold_holds Γ hP (execActs ctx body) (execActs_holds hP body h) item index vs
+        (st', true, 0) h1
+  | .raise e, h => holds_runEM Γ hP (pres_evalAtomic Γ ctx hP (.raise e) h)
+  | .log l e, h => holds_runEM Γ hP (pres_evalAtomic Γ ctx hP (.log l e) h)
+  | .assign l c, h => holds_runEM Γ hP (pres_evalAtomic Γ ctx hP (.assign l c) h)
+  | .script e, h => holds_runEM Γ hP (pres_evalAtomic Γ ctx hP (.script e) h)
+  | .send s, h => holds_runEM Γ hP (pres_evalAtomic Γ ctx hP (.send s) h)
+  | .cancel x, h => holds_runEM Γ hP (pres_evalAtomic Γ ctx hP (.cancel x) h)
+  | .foreign x, h => holds_runEM Γ hP (pres_evalAtomic Γ ctx hP (.foreign x) h)
+theorem execActs_holds (hP : Plat Γ lang) : ∀ (as : List (Harel.Core.Action (TDm lang))),
+    ActsOk Γ as → HoldsP Γ (execActs ctx as)
+  | [], _ => by intro st hs; simp only [execActs]; exact hs
+  | a :: as, h => by
+    intro st hs
+    simp only [execActs]
+    have h1 := execAct_holds hP a h.1 st hs
+    split
+    · rename_i st' hr
+      rw [hr] at h1
+      exact execActs_holds hP as h.2 st' h1
+    · rename_i st' hr
+      rw [hr] at h1
+      exact h1
+theorem execClauses_holds (hP : Plat Γ lang) : ∀ (cl : List (Harel.Core.Clause (TDm lang))),
+    ClausesOk Γ cl → HoldsP Γ (execClauses ctx cl)
+  | [], _ => by intro st hs; simp only [execClauses]; exact hs
+  | .mk none body :: cs, h => by
+    simp only [execClauses]
+    exact execActs_holds hP body h.1
+  | .mk (some g) body :: cs, h => by
+    intro st hs
+    simp only [execClauses]
+    obtain ⟨hs1, hs2, hs3⟩ := hs
+    have hts : ∀ s', Suffix st.store s' → Holds Γ ({ st with store := s' } : ExState (TDm lang)) :=
+      fun s' hsf => ⟨tapeOk_of_suffix Γ hsf hs1, hs2, hs3⟩
+    have hsu := suffix_evalCond (lang := lang) st.store ctx g
+    split
+    · rename_i e s' hr
+      rw [hr] at hsu
+      exact holds_raiseError Γ hP (hts s' hsu) e
+    · rename_i s' hr
+      rw [hr] at hsu
+      exact execActs_holds hP body h.1 _ (hts s' hsu)
+    · rename_i s' hr
+      rw [hr] at hsu
+      exact execClauses_holds hP cs h.2 _ (hts s' hsu)
+end
+
 end eval
 
 end Vertep.Bridge
