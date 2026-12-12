@@ -279,4 +279,109 @@ theorem read_typed (x : String) (σ : Harel.Tape.Store) (ctx : Ctx) (v : TVal)
   unfold EntryTyped at ht
   rcases answers_read hans with h1 | ⟨y, h1, rfl⟩ <;> rw [h1, h2] at ht <;> exact ht
 
+/-! ## Typed evaluation -/
+
+open Harel.Core in
+/-- The typing invariant of an executable-content state. -/
+def Holds (st : ExState (Harel.Tape.Tape lang)) : Prop :=
+  TapeOk Γ st.store ∧ (∀ e ∈ st.internal, EvTyped Γ e) ∧ ∀ x ∈ st.effects, EffTyped Γ x
+
+/-- The platform events of the core carry typed data (`ChartOk.errors`): the `error.execution`
+of a failed operation and the `error.communication` of an unreachable target. -/
+structure Plat (Γ : ChartTyping) (lang : String) : Prop where
+  err : ∀ e : DmError, EvTyped Γ (errorEventOf (D := Harel.Tape.Tape lang) e)
+  comm : ∀ sid, EvTyped Γ (commErrorEvent (D := Harel.Tape.Tape lang) sid)
+
+open Harel.Core in
+/-- An evaluation keeps the invariant whatever it does, and its result, when it has one, has
+property `Q`. -/
+def Pres {α : Type} (m : Harel.Core.EM (Harel.Tape.Tape lang) α) (Q : α → Prop) : Prop :=
+  ∀ st, Holds Γ st → Holds Γ (Harel.Core.EM.run m st).2 ∧ ∀ a, (Harel.Core.EM.run m st).1 = .ok a → Q a
+
+open Harel.Core in
+theorem pres_pure {α : Type} (a : α) (Q : α → Prop) (h : Q a) :
+    Pres Γ (pure a : Harel.Core.EM (Harel.Tape.Tape lang) α) Q := by
+  intro st hs
+  exact ⟨hs, fun b hb => by
+    have h' : (Except.ok a : Except Harel.Core.DmError α) = .ok b := hb
+    cases h'
+    exact h⟩
+
+open Harel.Core in
+theorem run_bind {α β : Type} (m : Harel.Core.EM (Harel.Tape.Tape lang) α) (k : α → Harel.Core.EM (Harel.Tape.Tape lang) β)
+    (st : ExState (Harel.Tape.Tape lang)) :
+    Harel.Core.EM.run (m >>= k : Harel.Core.EM (Harel.Tape.Tape lang) β) st =
+      match Harel.Core.EM.run m st with
+      | (.ok a, st') => Harel.Core.EM.run (k a) st'
+      | (.error e, st') => (.error e, st') := by
+  unfold Harel.Core.EM.run
+  simp only [bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont, StateT.bind]
+  rcases hm : m st with ⟨r, s'⟩
+  cases r <;> simp <;> rfl
+
+open Harel.Core in
+theorem pres_bind {α β : Type} {m : Harel.Core.EM (Harel.Tape.Tape lang) α}
+    {k : α → Harel.Core.EM (Harel.Tape.Tape lang) β} {Q : α → Prop} {R : β → Prop}
+    (hm : Pres Γ m Q) (hk : ∀ a, Q a → Pres Γ (k a) R) :
+    Pres Γ (m >>= k : Harel.Core.EM (Harel.Tape.Tape lang) β) R := by
+  intro st hs
+  rw [run_bind]
+  obtain ⟨h1, h2⟩ := hm st hs
+  rcases hr : Harel.Core.EM.run m st with ⟨r, st'⟩
+  rw [hr] at h1 h2
+  cases r with
+  | ok a => exact hk a (h2 a rfl) st' h1
+  | error e => exact ⟨h1, fun a ha => by cases ha⟩
+
+open Harel.Core in
+theorem pres_throw {α : Type} (e : DmError) (Q : α → Prop) :
+    Pres Γ (throw e : Harel.Core.EM (Harel.Tape.Tape lang) α) Q := by
+  intro st hs
+  exact ⟨hs, fun a ha => by cases ha⟩
+
+open Harel.Core in
+/-- A datamodel operation that only consumes tape entries keeps the invariant; its result has
+property `Q` whenever the tape is typed. -/
+theorem pres_dm {α : Type} (f : Harel.Tape.Store → Except DmError α × Harel.Tape.Store)
+    (Q : α → Prop) (hf : ∀ s, Suffix s (f s).2)
+    (hq : ∀ s, TapeOk Γ s → ∀ a, (f s).1 = .ok a → Q a) :
+    Pres Γ (EM.dm (D := Harel.Tape.Tape lang) f) Q := by
+  intro st hs
+  obtain ⟨h1, h2, h3⟩ := hs
+  exact ⟨⟨tapeOk_of_suffix Γ (hf st.store) h1, h2, h3⟩, fun a ha => hq _ h1 a ha⟩
+
+/-! ## The datamodel operations -/
+
+section ops
+
+variable (s : Harel.Tape.Store) (ctx : Harel.Core.Ctx)
+
+theorem suffix_evalCond (e : String) : Suffix s ((Harel.Tape.Tape lang).evalCond s ctx e).2 := by
+  show Suffix s (match Harel.Tape.inStateId e with
+    | some id => (Except.ok (ctx.inState id), s)
+    | none => Harel.Tape.op s (.cond e) Harel.Tape.boolAns).2
+  split
+  · exact suffix_refl _
+  · exact op_suffix _ _ _
+
+theorem suffix_evalExpr (e : String) : Suffix s ((Harel.Tape.Tape lang).evalExpr s ctx e).2 :=
+  op_suffix _ _ _
+
+theorem suffix_read (l : String) : Suffix s ((Harel.Tape.Tape lang).read s ctx l).2 :=
+  op_suffix _ _ _
+
+theorem suffix_assign (l : String) (v : TVal) :
+    Suffix s ((Harel.Tape.Tape lang).assign s ctx l v).2 := op_suffix _ _ _
+
+theorem suffix_bindLoc (l : String) (v : TVal) :
+    Suffix s ((Harel.Tape.Tape lang).bindLoc s l v).2 := op_suffix _ _ _
+
+theorem suffix_declare (id : String) (v : Option TVal) :
+    Suffix s ((Harel.Tape.Tape lang).declare s id v).2 := op_suffix _ _ _
+
+theorem suffix_evalContent (t : String) :
+    Suffix s ((Harel.Tape.Tape lang).evalContent s t).2 := op_suffix _ _ _
+
+end ops
+
 end Vertep.Bridge
