@@ -70,3 +70,4 @@ import VertepLean.Harel.WfMain
 import VertepLean.Harel.Theorems
 import VertepLean.Harel.Legal
 import VertepLean.Harel.Typed
+import VertepLean.Harel.TypedChart

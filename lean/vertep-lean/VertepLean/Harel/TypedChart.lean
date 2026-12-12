@@ -272,4 +272,227 @@ theorem state_origin {c : Vertep.Chart} {w : WFChart (Dm c)} (hw : c.toWFChart =
     obtain ⟨x, hx, hs⟩ := preorderList_origin c.states _ this
     exact ⟨x, hx, hs⟩
 
+theorem mem_root_children {c : Vertep.Chart} {u : Vertep.State} (hu : u ∈ c.states) :
+    state (lang := c.datamodel) u ∈ (c.toHarel).root.children := by
+  show state u ∈ (c.toHarel).states
+  simp only [Vertep.Chart.toHarel, states_eq_map]
+  exact List.mem_map.mpr ⟨u, hu, rfl⟩
+
+/-- The parent of a state of the translated chart: the root and a top-level state, or the
+translations of a state and one of its children. -/
+theorem parent_origin {c : Vertep.Chart} {w : WFChart (Dm c)} (hw : c.toWFChart = .ok w)
+    (s p : Fin w.n) (h : w.parent s = some p) :
+    (w.state p = (c.toHarel).root ∧ ∃ u ∈ c.allStates, u ∈ c.states ∧
+      w.state s = state (lang := c.datamodel) u) ∨
+    ∃ pu ∈ c.allStates, ∃ u ∈ c.allStates, u ∈ pu.children ∧
+      w.state p = state (lang := c.datamodel) pu ∧ w.state s = state (lang := c.datamodel) u := by
+  have e := toWFChart_val hw
+  have hsr : w.state s ≠ (c.toHarel).root := by
+    intro hr
+    have hs0 : s = w.root := by
+      apply w.id_inj
+      rw [hr, WFChart.id_root]
+      rfl
+    rw [hs0, WFChart.parent_root] at h
+    cases h
+  rcases state_origin hw s with hr | ⟨u, hu, hs⟩
+  · exact absurd hr hsr
+  · obtain ⟨r, hr⟩ := Vertep.Chart.parented_of_mem hu
+    have hr' : (r, u) ∈ Vertep.State.parentedList none c.states := hr
+    rcases Vertep.State.parentedList_mem none c.states r u hr' with ⟨h1, h2⟩ | ⟨pu, hpu, h1, h2⟩
+    · left
+      have hroot : Harel.Core.Sub (c.toHarel).root w.1.root := by rw [e]; exact .refl _
+      obtain ⟨⟨i0, j0, hi0, -⟩, hall⟩ :=
+        Harel.Core.Compiled.parent_spec w hroot (mem_root_children h2)
+      have := hall i0 s hi0 hs
+      rw [this] at h
+      cases h
+      exact ⟨hi0, u, hu, h2, hs⟩
+    · right
+      subst h1
+      have hsub : Harel.Core.Sub (state (lang := c.datamodel) pu) w.1.root := by
+        rw [e]; exact sub_root hpu
+      obtain ⟨⟨i0, j0, hi0, -⟩, hall⟩ :=
+        Harel.Core.Compiled.parent_spec w hsub (mem_children_state h2)
+      have := hall i0 s hi0 hs
+      rw [this] at h
+      cases h
+      exact ⟨pu, hpu, u, hu, h2, hi0, hs⟩
+
+/-! ## The checks of a chart -/
+
+/-- The chart passed the checker: the checks of `check_chart` over the vertep chart's states, as
+`Vertep.Typed.ChartOk` states them over the compiled chart, and the platform events typed. -/
+structure ChartOkV (Γ : Vertep.Typed.ChartTyping) (c : Vertep.Chart) : Prop where
+  wf : Vertep.WellFormed c
+  onentry : ∀ s ∈ c.allStates, ∀ b ∈ s.onentry, Vertep.Typed.BlockOk Γ b
+  onexit : ∀ s ∈ c.allStates, ∀ b ∈ s.onexit, Vertep.Typed.BlockOk Γ b
+  trans : ∀ s ∈ c.allStates, ∀ t ∈ s.transitions, Vertep.Typed.BlockOk Γ t.body
+  initial : ∀ s ∈ c.allStates, ∀ i, s.initialElement = some i →
+    Vertep.Typed.BlockOk Γ i.transition.body
+  invokes : ∀ s ∈ c.allStates, ∀ v ∈ s.invokes, Vertep.Typed.BlockOk Γ v.finalize
+  done : ∀ s ∈ c.allStates, ∀ ch ∈ s.children, ∀ v, Vertep.Typed.DoneRes Γ ch.donedata v →
+    Vertep.Typed.PayloadTyped Γ s!"done.state.{s.id}" v
+  doneParallel : ∀ s ∈ c.allStates, Vertep.Typed.PayloadTyped Γ s!"done.state.{s.id}" .undefined
+  /-- The root has the empty id: a `done.state.` event is never declared. -/
+  rootDone : ∀ v, Vertep.Typed.PayloadTyped Γ "done.state." v
+  plat : Plat Γ c.datamodel
+
+theorem stateOk_of_wf {c : Vertep.Chart} (hwf : Vertep.WellFormed c) {u : Vertep.State}
+    (hu : u ∈ c.allStates) : ∃ r, Vertep.StateOk c r u := by
+  obtain ⟨r, hr⟩ := Vertep.Chart.parented_of_mem hu
+  exact ⟨r, hwf.2.2.2.2.2.2.2.2.1 (r, u) hr⟩
+
+theorem stateOk_parts {c : Vertep.Chart} {r : Option Vertep.State} {u : Vertep.State}
+    (h : Vertep.StateOk c r u) :
+    (∀ i, u.initialElement = some i → Vertep.BlockOk i.transition.body) ∧
+    (∀ t ∈ u.transitions, Vertep.BlockOk t.body) ∧
+    (∀ dd, u.donedata = some dd → ¬(dd.content.isSome ∧ dd.params ≠ []) ∧ Vertep.ParamsOk dd.params) ∧
+    (∀ b ∈ u.onentry, Vertep.BlockOk b) ∧ (∀ b ∈ u.onexit, Vertep.BlockOk b) ∧
+    (∀ v ∈ u.invokes, Vertep.BlockOk v.finalize) := by
+  refine ⟨fun i hi => (h.2.2.2.1 i hi).2.2.2.2, fun t ht => (h.2.2.2.2.1 t ht).2.2,
+    h.2.2.2.2.2.2.2.2.2.1, fun b hb => ?_, fun b hb => ?_,
+    fun v hv => (h.2.2.2.2.2.2.2.2.2.2.2 v hv).2.2.2.2.2.2⟩
+  · exact h.2.2.2.2.2.2.2.2.2.2.1 b (List.mem_append.mpr (.inl hb))
+  · exact h.2.2.2.2.2.2.2.2.2.2.1 b (List.mem_append.mpr (.inr hb))
+
+theorem doneT_of (id : String) (dd : Option Vertep.DoneData)
+    (hok : ∀ d, dd = some d → ¬(d.content.isSome = true ∧ d.params ≠ []) ∧ Vertep.ParamsOk d.params)
+    (hdone : ∀ v, Vertep.Typed.DoneRes Γ dd v →
+      Vertep.Typed.PayloadTyped Γ ("done.state." ++ id) v) :
+    DoneT (lang := lang) Γ id (dd.map doneData) := by
+  refine ⟨hdone _ (.inl rfl), fun d hd => ?_⟩
+  cases dd with
+  | none =>
+    simp only [Option.map] at hd
+    subst hd
+    exact hdone _ (.inl rfl)
+  | some x =>
+    simp only [Option.map] at hd
+    refine hdone _ (.inr ⟨x, rfl, ?_⟩)
+    have hx := hok x rfl
+    have hex : x.content.isSome = true → ([] : List String) = [] ∧ x.params = [] := by
+      intro hc
+      refine ⟨rfl, ?_⟩
+      cases hp : x.params with
+      | nil => rfl
+      | cons y ys => exact absurd ⟨hc, by simp [hp]⟩ hx.1
+    exact payloadRes_of_payT Γ hx.2 hex hd
+
+theorem state_ident (u : Vertep.State) : (state (lang := lang) u).id = u.id := by cases u; rfl
+theorem state_donedata (u : Vertep.State) :
+    (state (lang := lang) u).donedata = u.donedata.map doneData := by cases u; rfl
+theorem state_transitions (u : Vertep.State) :
+    (state (lang := lang) u).transitions = u.transitions.map transition := by cases u; rfl
+theorem state_onentry (u : Vertep.State) :
+    (state (lang := lang) u).onentry = u.onentry.map block := by cases u; rfl
+theorem state_onexit (u : Vertep.State) :
+    (state (lang := lang) u).onexit = u.onexit.map block := by cases u; rfl
+theorem state_invokes (u : Vertep.State) :
+    (state (lang := lang) u).invokes = u.invokes.map invoke := by cases u; rfl
+theorem state_initial (u : Vertep.State) :
+    (state (lang := lang) u).initial = initial u.initial u.initialElement := by cases u; rfl
+
+/-- The checks of the chart checker give the obligations of the typing invariant. -/
+theorem chartTy_of_okV {Γ : Vertep.Typed.ChartTyping} {c : Vertep.Chart} {w : WFChart (Dm c)}
+    (hw : c.toWFChart = .ok w) (h : ChartOkV Γ c) : ChartTy Γ w := by
+  have hroot : ∀ i : Fin w.n, w.state i = (c.toHarel).root → (w.state i).id = "" := by
+    intro i hi; rw [hi]; rfl
+  refine ⟨h.plat, ?_, ?_, ?_, ?_⟩
+  · -- blocks
+    intro s b hb
+    simp only [WFChart.blocks, WFChart.initialBody, WFChart.historyBody, List.mem_append,
+      List.mem_cons, List.mem_map, List.not_mem_nil, or_false] at hb
+    have hnil : ActsOk (lang := c.datamodel) Γ [] := trivial
+    rcases state_origin hw s with hr | ⟨u, hu, hs⟩
+    · rw [hr] at hb
+      rcases hb with ((hb | hb) | hb | hb) | ⟨a, ha, rfl⟩
+      · exact absurd hb (by simp [Harel.Core.Chart.root, Harel.Core.State.onentry])
+      · exact absurd hb (by simp [Harel.Core.Chart.root, Harel.Core.State.onexit])
+      · subst hb
+        by_cases hi : c.toHarel.initial.isEmpty = true
+        · simp [Harel.Core.Chart.root, Harel.Core.State.initial, hi]; exact hnil
+        · simp [Harel.Core.Chart.root, Harel.Core.State.initial, hi, Harel.Core.Initial.body]
+          exact hnil
+      · subst hb
+        split
+        · simp [Harel.Core.Chart.root, Harel.Core.State.transitions]; exact hnil
+        · exact hnil
+      · exact absurd ha (by simp [Harel.Core.Chart.root, Harel.Core.State.invokes])
+    · rw [hs] at hb
+      obtain ⟨r, hok⟩ := stateOk_of_wf h.wf hu
+      have hp := stateOk_parts hok
+      rcases hb with ((hb | hb) | hb | hb) | ⟨a, ha, rfl⟩
+      · rw [state_onentry] at hb
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hb
+        exact actsOk_block Γ x (h.onentry u hu x hx) (hp.2.2.2.1 x hx)
+      · rw [state_onexit] at hb
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hb
+        exact actsOk_block Γ x (h.onexit u hu x hx) (hp.2.2.2.2.1 x hx)
+      · subst hb
+        rw [state_initial]
+        cases hie : u.initialElement with
+        | some i =>
+          simp only [initial]
+          exact actsOk_block Γ _ (h.initial u hu i hie) (hp.1 i hie)
+        | none =>
+          simp only [initial]
+          by_cases hi : u.initial.isEmpty = true
+          · simp [hi]; exact hnil
+          · simp [hi, Harel.Core.Initial.body]; exact hnil
+      · subst hb
+        split
+        · rw [state_transitions]
+          cases ht : u.transitions with
+          | nil => exact hnil
+          | cons t ts =>
+            simp only [List.map_cons, List.head?_cons, Option.map_some, Option.getD_some]
+            exact actsOk_block Γ t.body
+              (h.trans u hu t (by rw [ht]; exact List.mem_cons_self ..))
+              (hp.2.1 t (by rw [ht]; exact List.mem_cons_self ..))
+        · exact hnil
+      · rw [state_invokes] at ha
+        obtain ⟨v, hv, rfl⟩ := List.mem_map.mp ha
+        exact actsOk_block Γ v.finalize (h.invokes u hu v hv) (hp.2.2.2.2.2 v hv)
+  · -- transition bodies
+    intro s tr htr
+    rcases state_origin hw s with hr | ⟨u, hu, hs⟩
+    · rw [hr] at htr; simp [Harel.Core.Chart.root, Harel.Core.State.transitions] at htr
+    · rw [hs, state_transitions] at htr
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp htr
+      obtain ⟨r, hok⟩ := stateOk_of_wf h.wf hu
+      exact actsOk_block Γ t.body (h.trans u hu t ht) ((stateOk_parts hok).2.1 t ht)
+  · -- done events
+    intro s p hp
+    rcases parent_origin hw s p hp with ⟨hpr, u, hu', hu, hs⟩ | ⟨pu, hpu, u, hu', hu, hpp, hs⟩
+    · rw [hs, hpr, state_donedata]
+      obtain ⟨r, hok⟩ := stateOk_of_wf h.wf hu'
+      refine doneT_of Γ _ u.donedata (stateOk_parts hok).2.2.1 fun v _ => ?_
+      have hid : (c.toHarel).root.id = "" := rfl
+      rw [hid]
+      simpa using h.rootDone v
+    · rw [hs, hpp, state_donedata, state_ident]
+      obtain ⟨r, hok⟩ := stateOk_of_wf h.wf hu'
+      refine doneT_of Γ _ u.donedata (stateOk_parts hok).2.2.1 fun v hv => ?_
+      exact h.done pu hpu u hu v hv
+  · -- parallel completion
+    intro a
+    rcases state_origin hw a with hr | ⟨u, hu, hs⟩
+    · rw [hroot a hr]; simpa using h.rootDone .undefined
+    · rw [hs, state_ident]; exact h.doneParallel u hu
+
+/-- **Typed events of a macrostep, from the chart checker.** For a chart that passed the checker
+under `Γ` and whose translation to hareL4 is well formed, a macrostep from a snapshot with a typed
+tape and typed queued events, on a typed event, leaves a typed tape and queue and emits only typed
+`send` and `forward` effects. -/
+-- @tg: implements:: [[openspec:formal-model#Chart Type Soundness]]
+theorem typed_macrostep_of_okV {Γ : Vertep.Typed.ChartTyping} {c : Vertep.Chart}
+    {w : WFChart (Dm c)} (hw : c.toWFChart = .ok w) (h : ChartOkV Γ c)
+    {s s' : Snapshot (Dm c) w.n} {e : Harel.Core.Event TVal}
+    {effs : List (Harel.Core.Effect TVal)}
+    (hs : TapeOk Γ s.store) (hq : ∀ x ∈ s.internal, EvTyped Γ x) (he : EvTyped Γ e)
+    (hm : Spec.Macrostep variant w s e s' effs) :
+    TapeOk Γ s'.store ∧ (∀ x ∈ s'.internal, EvTyped Γ x) ∧ ∀ x ∈ effs, EffTyped Γ x :=
+  typed_macrostep Γ (chartTy_of_okV hw h) hs hq he hm
+
 end Vertep.Bridge

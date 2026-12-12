@@ -93,6 +93,8 @@ def mainTheorems : List Name :=
     ``Vertep.Types.Shacl.enc_encGraph,
     ``Vertep.Bridge.configuration_wellformedness, ``Vertep.Bridge.compound_exclusivity,
     ``Vertep.Bridge.parallel_completeness,
+    ``Vertep.Bridge.preserves_typing, ``Vertep.Bridge.typed_macrostep,
+    ``Vertep.Bridge.chartTy_of_okV, ``Vertep.Bridge.typed_macrostep_of_okV,
     ``Vertep.Typed.typed_step_soundness, ``Vertep.Typed.typed_start_soundness,
     ``Vertep.Typed.step_typed, ``Vertep.Typed.stepFull_typed, ``Vertep.Typed.start_typed,
     ``Vertep.Typed.startFull_typed, ``Vertep.Typed.datamodel_typed,
